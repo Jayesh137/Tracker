@@ -1,9 +1,17 @@
 import { defineConfig } from 'vite';
+import path from 'path';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      $lib: path.resolve('./src/lib')
+    }
+  },
   plugins: [
+    tailwindcss(),
     svelte(),
     VitePWA({
       // Custom SW (src/sw.ts) so we control push + notificationclick handlers

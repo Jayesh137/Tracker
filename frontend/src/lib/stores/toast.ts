@@ -1,54 +1,18 @@
-import { writable } from 'svelte/store';
+import { toast as sonner } from 'svelte-sonner';
 
+// Thin wrapper so call sites keep a stable API; rendering is svelte-sonner's
+// <Toaster /> (mounted by components/Toast.svelte), which stacks toasts itself.
 export type ToastType = 'success' | 'error' | 'info';
 
-export interface Toast {
-  id: string;
-  message: string;
-  type: ToastType;
-  duration: number;
+function add(message: string, type: ToastType = 'info', duration: number = 3000) {
+  const options = { duration: duration > 0 ? duration : Infinity };
+  return String(sonner[type](message, options));
 }
 
-function createToastStore() {
-  const { subscribe, update } = writable<Toast[]>([]);
-
-  function add(message: string, type: ToastType = 'info', duration: number = 3000) {
-    const id = crypto.randomUUID();
-    const toast: Toast = { id, message, type, duration };
-
-    update(toasts => [...toasts, toast]);
-
-    if (duration > 0) {
-      setTimeout(() => remove(id), duration);
-    }
-
-    return id;
-  }
-
-  function remove(id: string) {
-    update(toasts => toasts.filter(t => t.id !== id));
-  }
-
-  function success(message: string, duration?: number) {
-    return add(message, 'success', duration);
-  }
-
-  function error(message: string, duration?: number) {
-    return add(message, 'error', duration ?? 4000);
-  }
-
-  function info(message: string, duration?: number) {
-    return add(message, 'info', duration);
-  }
-
-  return {
-    subscribe,
-    add,
-    remove,
-    success,
-    error,
-    info
-  };
-}
-
-export const toast = createToastStore();
+export const toast = {
+  add,
+  remove: (id: string) => sonner.dismiss(id),
+  success: (message: string, duration?: number) => add(message, 'success', duration),
+  error: (message: string, duration?: number) => add(message, 'error', duration ?? 4000),
+  info: (message: string, duration?: number) => add(message, 'info', duration)
+};

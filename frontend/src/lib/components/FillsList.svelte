@@ -1,5 +1,15 @@
 <script lang="ts">
   import FillGroup from './FillGroup.svelte';
+  import * as ToggleGroup from '$lib/components/ui/toggle-group';
+  import * as InputGroup from '$lib/components/ui/input-group';
+  import * as Empty from '$lib/components/ui/empty';
+  import { Button } from '$lib/components/ui/button';
+  import { SegmentedIndicator } from '$lib/components/ui/segmented';
+  import SearchIcon from '@lucide/svelte/icons/search';
+  import XIcon from '@lucide/svelte/icons/x';
+  import LoaderIcon from '@lucide/svelte/icons/loader-circle';
+  import ReceiptIcon from '@lucide/svelte/icons/receipt-text';
+  import CloudAlertIcon from '@lucide/svelte/icons/cloud-alert';
   import type { Trade } from '../types';
 
   export let fills: Trade[] = [];
@@ -12,7 +22,15 @@
   export let onLoadMore: (() => void) | null = null;
 
   type FilterMode = 'all' | 'opens' | 'closes' | 'profitable' | 'large';
+  const FILTERS: { value: FilterMode; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'opens', label: 'Opens' },
+    { value: 'closes', label: 'Closes' },
+    { value: 'profitable', label: 'Wins' },
+    { value: 'large', label: 'Large' }
+  ];
   let filterMode: FilterMode = 'all';
+  $: filterIndex = FILTERS.findIndex(f => f.value === filterMode);
   let coinFilter = '';
 
   // Debounce coin typing â€” filtering/grouping runs over the full history
@@ -137,28 +155,58 @@
   {/if}
 
   {#if error && fills.length === 0 && !loading}
-    <div class="empty error">
-      <p>Could not load fills</p>
-      <span>{error}</span>
-    </div>
+    <Empty.Root class="py-12">
+      <Empty.Header>
+        <Empty.Media variant="icon" class="bg-loss/10 text-loss"><CloudAlertIcon /></Empty.Media>
+        <Empty.Title>Could not load fills</Empty.Title>
+        <Empty.Description>{error}</Empty.Description>
+      </Empty.Header>
+    </Empty.Root>
   {:else if fills.length === 0 && !loading}
-    <p class="empty">No fills in the loaded range</p>
+    <Empty.Root class="py-12">
+      <Empty.Header>
+        <Empty.Media variant="icon"><ReceiptIcon /></Empty.Media>
+        <Empty.Title>No fills yet</Empty.Title>
+        <Empty.Description>Nothing in the loaded range for this wallet.</Empty.Description>
+      </Empty.Header>
+    </Empty.Root>
   {:else}
     <div class="filters">
-      <div class="filter-buttons" aria-label="Fill filters">
-        <button class:active={filterMode === 'all'} on:click={() => filterMode = 'all'}>All</button>
-        <button class:active={filterMode === 'opens'} on:click={() => filterMode = 'opens'}>Opens</button>
-        <button class:active={filterMode === 'closes'} on:click={() => filterMode = 'closes'}>Closes</button>
-        <button class:active={filterMode === 'profitable'} on:click={() => filterMode = 'profitable'}>Wins</button>
-        <button class:active={filterMode === 'large'} on:click={() => filterMode = 'large'}>Large</button>
-      </div>
-      <label class="coin-filter">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="11" cy="11" r="8"/>
-          <path d="m21 21-4.35-4.35"/>
-        </svg>
-        <input bind:value={coinFilterInput} placeholder="Coin" autocomplete="off" spellcheck="false" />
-      </label>
+      <ToggleGroup.Root
+        type="single"
+        aria-label="Fill filters"
+        class="relative h-10 w-full rounded-[var(--radius-md)] border border-border-subtle bg-card p-1"
+        bind:value={() => filterMode, (v) => { if (v) filterMode = v as FilterMode; }}
+      >
+        <SegmentedIndicator index={filterIndex} count={FILTERS.length} />
+        {#each FILTERS as f (f.value)}
+          <ToggleGroup.Item
+            value={f.value}
+            class="relative z-10 h-full min-w-0 flex-1 rounded-[calc(var(--radius-md)-2px)] px-1 text-xs font-semibold text-subtle transition-colors duration-150 hover:bg-transparent data-[state=on]:bg-transparent data-[state=on]:text-foreground aria-pressed:bg-transparent"
+          >
+            {f.label}
+          </ToggleGroup.Item>
+        {/each}
+      </ToggleGroup.Root>
+
+      <InputGroup.Root class="h-10 rounded-[var(--radius-md)] border-border-subtle bg-card dark:bg-card">
+        <InputGroup.Addon><SearchIcon class="size-3.5" /></InputGroup.Addon>
+        <InputGroup.Input
+          bind:value={coinFilterInput}
+          placeholder="Coin"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Filter by coin"
+          class="uppercase placeholder:normal-case"
+        />
+        {#if coinFilterInput}
+          <InputGroup.Addon align="inline-end">
+            <InputGroup.Button size="icon-xs" aria-label="Clear coin filter" onclick={() => (coinFilterInput = '')}>
+              <XIcon />
+            </InputGroup.Button>
+          </InputGroup.Addon>
+        {/if}
+      </InputGroup.Root>
     </div>
 
     {#if filteredFills.length === 0}
@@ -184,24 +232,24 @@
 
     {#if hiddenDayCount > 0}
       <div class="load-more">
-        <button class="load-more-btn" on:click={() => visibleDays += DAYS_INCREMENT}>
-          Show earlier days ({hiddenDayCount} more)
-        </button>
+        <Button variant="outline" class="w-full text-muted-foreground" onclick={() => visibleDays += DAYS_INCREMENT}>
+          Show earlier days <span class="text-subtle tabular-nums">· {hiddenDayCount} more</span>
+        </Button>
       </div>
     {:else if backfilling}
       <div class="loading-history">
-        <span class="spinner"></span>
-        <span>Loading older history...</span>
+        <LoaderIcon class="size-3.5 animate-spin" />
+        <span>Loading older history…</span>
       </div>
     {:else if hasMore}
       <div class="load-more">
-        <button class="load-more-btn" on:click={() => onLoadMore?.()} disabled={loadingMore}>
+        <Button variant="outline" class="w-full text-muted-foreground" onclick={() => onLoadMore?.()} disabled={loadingMore}>
           {#if loadingMore}
-            <span class="spinner"></span> Loading...
+            <LoaderIcon class="animate-spin" /> Loading…
           {:else}
             Load older fills
           {/if}
-        </button>
+        </Button>
       </div>
     {:else if fills.length > 0}
       <p class="history-end">All available history loaded</p>
@@ -217,62 +265,16 @@
 
   .filters {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 92px;
+    grid-template-columns: minmax(0, 1fr) 104px;
     gap: 0.5rem;
     margin-bottom: 0.75rem;
   }
 
-  .filter-buttons {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0.25rem;
-    padding: 0.25rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-  }
 
-  .filter-buttons button {
-    min-width: 0;
-    padding: 0.5rem 0.25rem;
-    border-radius: var(--radius-sm);
-    color: var(--text-tertiary);
-    font-size: 0.75rem;
-    font-weight: 700;
-  }
 
-  .filter-buttons button.active {
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    box-shadow: inset 0 0 0 1px var(--border-subtle);
-  }
 
-  .coin-filter {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-width: 0;
-    padding: 0 0.625rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    color: var(--text-tertiary);
-  }
 
-  .coin-filter input {
-    min-width: 0;
-    width: 100%;
-    padding: 0.5rem 0;
-    border: none;
-    background: transparent;
-    color: var(--text-primary);
-    font-size: 0.8125rem;
-    text-transform: uppercase;
-  }
 
-  .coin-filter input:focus {
-    box-shadow: none;
-  }
 
   .warning-banner {
     background: rgba(245, 158, 11, 0.1);
@@ -294,7 +296,7 @@
     align-items: center;
     padding: 0.75rem 0.25rem 0.5rem;
     position: sticky;
-    top: 0;
+    top: var(--header-h);
     z-index: 5;
     background: var(--bg-primary);
   }
@@ -324,22 +326,8 @@
     padding: 1.25rem 1rem;
   }
 
-  .empty.error {
-    display: flex;
-    flex-direction: column;
-    gap: 0.375rem;
-  }
 
-  .empty.error p {
-    margin: 0;
-    color: var(--red);
-    font-weight: 600;
-  }
 
-  .empty.error span {
-    color: var(--text-tertiary);
-    font-size: 0.75rem;
-  }
 
   .load-more {
     padding: 1rem 0 0.5rem;
@@ -347,33 +335,8 @@
     justify-content: center;
   }
 
-  .load-more-btn {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    color: var(--text-secondary);
-    font-size: 0.875rem;
-    font-weight: 500;
-    padding: 0.625rem 1.5rem;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    transition: all var(--transition-fast);
-    width: 100%;
-    justify-content: center;
-  }
 
-  .load-more-btn:hover:not(:disabled) {
-    background: var(--bg-card-hover);
-    border-color: var(--accent);
-    color: var(--text-primary);
-  }
 
-  .load-more-btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.7;
-  }
 
   .loading-history {
     display: flex;
@@ -385,14 +348,6 @@
     font-size: 0.75rem;
   }
 
-  .spinner {
-    width: 14px;
-    height: 14px;
-    border: 2px solid var(--border);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.6s linear infinite;
-  }
 
   .history-end {
     color: var(--text-tertiary);
@@ -402,9 +357,6 @@
     font-size: 0.75rem;
   }
 
-  @keyframes spin {
-    to { transform: rotate(360deg); }
-  }
 
   :global(.compact) .filters {
     grid-template-columns: 1fr;

@@ -1,323 +1,109 @@
 <script lang="ts">
+  import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+  import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
+  import CheckIcon from '@lucide/svelte/icons/check';
+  import PinIcon from '@lucide/svelte/icons/pin';
+  import CopyIcon from '@lucide/svelte/icons/copy';
+  import PlusIcon from '@lucide/svelte/icons/plus';
+  import { cn } from '$lib/utils';
   import { wallets, selectedWallet, togglePinnedWallet } from '../stores/wallets';
   import { pinnedWalletSet } from '../stores/preferences';
   import { copyToClipboard } from '../utils/clipboard';
   import type { Wallet } from '../types';
-  import { fly } from 'svelte/transition';
 
-  let isOpen = false;
-  export let onAddWallet: () => void = () => {};
+  let { onAddWallet = () => {} }: { onAddWallet?: () => void } = $props();
+
+  let open = $state(false);
 
   function selectWallet(wallet: Wallet) {
-    $selectedWallet = wallet;
-    isOpen = false;
+    selectedWallet.set(wallet);
   }
 
   function shorten(addr: string): string {
     return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
   }
 
-  function copyAddress(e: MouseEvent, addr: string) {
+  // Row actions live inside a menu item; keep them from selecting the row
+  function rowAction(e: Event, fn: () => void) {
     e.stopPropagation();
-    copyToClipboard(addr, 'Address copied');
-  }
-
-  function pinWallet(e: MouseEvent, addr: string) {
-    e.stopPropagation();
-    togglePinnedWallet(addr);
-  }
-
-  function handleClickOutside(event: MouseEvent) {
-    const target = event.target as HTMLElement;
-    if (!target.closest('.dropdown')) {
-      isOpen = false;
-    }
+    e.preventDefault();
+    fn();
   }
 </script>
 
-<svelte:window on:click={handleClickOutside} />
-
-<div class="dropdown">
-  <button class="trigger" class:open={isOpen} on:click|stopPropagation={() => isOpen = !isOpen}>
-    <div class="wallet-info">
-      {#if $selectedWallet}
-        <span class="wallet-icon">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
-            <polyline points="17 21 17 13 7 13 7 21"/>
-            <polyline points="7 3 7 8 15 8"/>
-          </svg>
+<DropdownMenu.Root bind:open>
+  <DropdownMenu.Trigger
+    class={cn(
+      'flex h-10 min-w-0 max-w-[55vw] flex-1 items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border bg-card px-3 text-sm font-medium',
+      'transition-[border-color,background-color] duration-150 ease-out hover:bg-muted data-[state=open]:border-ring outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
+    )}
+  >
+    {#if $selectedWallet}
+      <span class="flex min-w-0 items-center gap-2">
+        <span class="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-brand/15 text-[0.6875rem] font-semibold text-brand">
+          {$selectedWallet.name.charAt(0).toUpperCase()}
         </span>
-        <span class="name">{$selectedWallet.name}</span>
-      {:else}
-        <span class="name placeholder">Select Wallet</span>
-      {/if}
-    </div>
-    <span class="chevron" class:open={isOpen}>
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-        <polyline points="6 9 12 15 18 9"/>
-      </svg>
-    </span>
-  </button>
+        <span class="truncate">{$selectedWallet.name}</span>
+      </span>
+    {:else}
+      <span class="text-subtle">Select wallet</span>
+    {/if}
+    <ChevronsUpDownIcon class="size-3.5 shrink-0 text-subtle" />
+  </DropdownMenu.Trigger>
 
-  {#if isOpen}
-    <div class="menu" transition:fly={{ y: -8, duration: 150 }}>
-      {#each $wallets as wallet, i (wallet.address)}
-        <div class="item-row" style="animation-delay: {i * 20}ms">
-          <button
-            class="item"
-            class:active={$selectedWallet?.address === wallet.address}
-            on:click|stopPropagation={() => selectWallet(wallet)}
-          >
-            <span class="check-container">
-              {#if $selectedWallet?.address === wallet.address}
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              {/if}
-            </span>
-            <span class="wallet-meta">
-              <span class="wallet-name">{wallet.name || shorten(wallet.address)}</span>
-              <span class="wallet-addr">{shorten(wallet.address)}</span>
-            </span>
-          </button>
-          <button
-            class="pin-btn"
-            class:pinned={$pinnedWalletSet.has(wallet.address.toLowerCase())}
-            on:click={(e) => pinWallet(e, wallet.address)}
-            aria-label="Pin wallet"
-            title="Pin wallet"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M14 2l8 8-3 1-5 5v5l-2 2-5-5-5 5-1-1 5-5-5-5 2-2h5l5-5 1-3z"/>
-            </svg>
-          </button>
-          <button class="copy-btn" on:click={(e) => copyAddress(e, wallet.address)} aria-label="Copy address" title="Copy address">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          </button>
-        </div>
-      {/each}
+  <DropdownMenu.Content align="center" sideOffset={8} class="w-auto min-w-[250px] rounded-[var(--radius-lg)] p-1.5">
+    {#if $wallets.length > 0}
+      <DropdownMenu.Label class="px-2 pt-1 pb-1.5 text-[0.6875rem] font-semibold tracking-wider text-subtle uppercase">
+        Wallets
+      </DropdownMenu.Label>
+    {/if}
 
-      {#if $wallets.length > 0}
-        <div class="divider"></div>
-      {/if}
-
-      <button class="item add" on:click|stopPropagation={() => { onAddWallet(); isOpen = false; }}>
-        <span class="add-icon">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <line x1="12" y1="5" x2="12" y2="19"/>
-            <line x1="5" y1="12" x2="19" y2="12"/>
-          </svg>
+    {#each $wallets as wallet (wallet.address)}
+      {@const active = $selectedWallet?.address === wallet.address}
+      {@const pinned = $pinnedWalletSet.has(wallet.address.toLowerCase())}
+      <DropdownMenu.Item
+        class="gap-2.5 rounded-[var(--radius-md)] py-2 pr-1 pl-2"
+        onSelect={() => selectWallet(wallet)}
+      >
+        <span class="flex size-4 shrink-0 items-center justify-center text-brand">
+          {#if active}<CheckIcon class="size-4" />{/if}
         </span>
-        Add Wallet
-      </button>
-    </div>
-  {/if}
-</div>
+        <span class="flex min-w-0 flex-1 flex-col">
+          <span class={cn('truncate font-medium', active && 'text-foreground')}>{wallet.name || shorten(wallet.address)}</span>
+          <span class="font-mono text-[0.6875rem] text-subtle">{shorten(wallet.address)}</span>
+        </span>
+        <button
+          type="button"
+          class={cn(
+            'pointer-events-auto flex size-8 items-center justify-center rounded-md text-subtle hover:bg-background/60 hover:text-foreground',
+            pinned && 'text-brand hover:text-brand'
+          )}
+          onclick={(e) => rowAction(e, () => togglePinnedWallet(wallet.address))}
+          onpointerup={(e) => e.stopPropagation()}
+          aria-label={pinned ? 'Unpin wallet' : 'Pin wallet'}
+          aria-pressed={pinned}
+        >
+          <PinIcon class="pointer-events-none size-3.5" fill={pinned ? 'currentColor' : 'none'} />
+        </button>
+        <button
+          type="button"
+          class="pointer-events-auto flex size-8 items-center justify-center rounded-md text-subtle hover:bg-background/60 hover:text-foreground"
+          onclick={(e) => rowAction(e, () => copyToClipboard(wallet.address, 'Address copied'))}
+          onpointerup={(e) => e.stopPropagation()}
+          aria-label="Copy address"
+        >
+          <CopyIcon class="pointer-events-none size-3.5" />
+        </button>
+      </DropdownMenu.Item>
+    {/each}
 
-<style>
-  .dropdown {
-    position: relative;
-  }
+    {#if $wallets.length > 0}
+      <DropdownMenu.Separator class="my-1.5" />
+    {/if}
 
-  .trigger {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    background: var(--bg-primary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    padding: 0.5rem 0.75rem;
-    color: var(--text-primary);
-    font-size: 0.875rem;
-    cursor: pointer;
-    min-width: 150px;
-    transition: all var(--transition-fast);
-  }
-
-  .trigger:hover {
-    border-color: var(--text-tertiary);
-    background: var(--bg-card);
-  }
-
-  .trigger.open {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-dim);
-  }
-
-  .wallet-info {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex: 1;
-    min-width: 0;
-  }
-
-  .wallet-icon {
-    color: var(--text-tertiary);
-    display: flex;
-    flex-shrink: 0;
-  }
-
-  .name {
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-  }
-
-  .name.placeholder {
-    color: var(--text-tertiary);
-  }
-
-  .chevron {
-    display: flex;
-    align-items: center;
-    color: var(--text-tertiary);
-    transition: transform var(--transition-fast);
-    flex-shrink: 0;
-  }
-
-  .chevron.open {
-    transform: rotate(180deg);
-  }
-
-  .menu {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 50%;
-    transform: translateX(-50%);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    min-width: 200px;
-    z-index: 100;
-    overflow: hidden;
-    box-shadow: var(--shadow-lg);
-  }
-
-  .item-row {
-    display: flex;
-    align-items: stretch;
-    animation: fadeSlideIn 0.15s ease-out forwards;
-    opacity: 0;
-  }
-  .item {
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
-    flex: 1;
-    padding: 0.625rem 0.75rem 0.625rem 1rem;
-    background: transparent;
-    border: none;
-    color: var(--text-primary);
-    font-size: 0.875rem;
-    cursor: pointer;
-    text-align: left;
-    transition: all var(--transition-fast);
-  }
-  .copy-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-    border: none;
-    color: var(--text-tertiary);
-    padding: 0 0.75rem;
-    cursor: pointer;
-    transition: color var(--transition-fast);
-  }
-  .copy-btn:hover {
-    color: var(--accent);
-  }
-  .pin-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-    border: none;
-    color: var(--text-tertiary);
-    padding: 0 0.5rem;
-    cursor: pointer;
-    transition: color var(--transition-fast);
-  }
-  .pin-btn:hover,
-  .pin-btn.pinned {
-    color: var(--accent);
-  }
-  .wallet-meta {
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-    min-width: 0;
-    flex: 1;
-  }
-  .wallet-addr {
-    font-size: 0.6875rem;
-    color: var(--text-tertiary);
-    font-family: 'SF Mono', monospace;
-  }
-
-  @keyframes fadeSlideIn {
-    from {
-      opacity: 0;
-      transform: translateX(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
-
-  .item:hover {
-    background: var(--bg-card-hover);
-  }
-
-  .item:active {
-    background: var(--bg-card);
-  }
-
-  .item.active {
-    color: var(--accent);
-    background: var(--accent-dim);
-  }
-
-  .check-container {
-    width: 14px;
-    height: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--accent);
-  }
-
-  .wallet-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-  }
-
-  .divider {
-    height: 1px;
-    background: var(--border);
-    margin: 0.375rem 0.75rem;
-  }
-
-  .item.add {
-    color: var(--accent);
-    font-weight: 500;
-  }
-
-  .item.add:hover {
-    background: var(--accent-dim);
-  }
-
-  .add-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-</style>
+    <DropdownMenu.Item class="gap-2.5 rounded-[var(--radius-md)] px-2 py-2 font-medium" onSelect={onAddWallet}>
+      <span class="flex size-4 items-center justify-center"><PlusIcon class="size-4" /></span>
+      Add wallet
+    </DropdownMenu.Item>
+  </DropdownMenu.Content>
+</DropdownMenu.Root>

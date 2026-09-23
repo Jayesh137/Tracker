@@ -227,7 +227,7 @@
     transition: all var(--transition-fast);
   }
   .copy-trade:hover {
-    color: var(--accent);
-    border-color: var(--accent);
+    color: var(--brand);
+    border-color: var(--brand);
   }
 </style>

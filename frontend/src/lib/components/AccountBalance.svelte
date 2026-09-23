@@ -1,5 +1,7 @@
 <script lang="ts">
+  import AnimatedNumber from './AnimatedNumber.svelte';
   import { streamConnected } from '../stores/liveStream';
+  import { selectedWallet } from '../stores/wallets';
   import type { AccountSummary } from '../types';
 
   export let account: AccountSummary | null;
@@ -19,7 +21,9 @@
         <span class="label">Account Value</span>
         <div class="live-dot" class:connected={$streamConnected} title={$streamConnected ? 'Live stream connected' : 'Polling only'}></div>
       </div>
-      <span class="value">{formatUsd(account.accountValue)}</span>
+      <span class="value">
+        <AnimatedNumber value={account.accountValue} format={formatUsd} resetKey={$selectedWallet?.address ?? ''} />
+      </span>
     </div>
     <div class="balance-details">
       <div class="detail">
@@ -55,8 +59,12 @@
 
 <style>
   .account-balance {
-    background: var(--bg-card);
-    border-bottom: 1px solid var(--border);
+    margin: 0.5rem 1rem 0;
+    background:
+      radial-gradient(120% 90% at 0% 0%, rgba(255, 255, 255, 0.035), transparent 60%),
+      var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
     padding: 1rem 1.25rem;
   }
 
@@ -93,7 +101,8 @@
   }
 
   .balance-main .value {
-    font-size: 1.75rem;
+    display: block;
+    font-size: 1.875rem;
     font-weight: 700;
     color: var(--text-primary);
     letter-spacing: -0.02em;
