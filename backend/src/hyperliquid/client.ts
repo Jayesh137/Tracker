@@ -149,8 +149,9 @@ export class HyperliquidClient {
     // Determine if this is an initial load (no params at all)
     const isInitialLoad = startTime === undefined && endTime === undefined;
 
-    // Initial load (no params): only userFills — the latest ~2000 fills per
-    // DEX in one request each. Paging the last 30 days as well cost very
+    // Fills endpoints have no `dex` parameter: one call returns fills from
+    // every perp DEX (HIP-3 coins arrive prefixed, e.g. "xyz:NVDA").
+    // Initial load (no params): only userFills — the latest ~2000 fills. Paging the last 30 days as well cost very
     // active wallets most of Hyperliquid's per-minute weight budget and
     // starved the positions request; older history is fetched by explicit
     // time windows (the Fills tab backfill).
@@ -162,12 +163,11 @@ export class HyperliquidClient {
     const allFills: HyperliquidFill[] = [];
 
     try {
-      const promises: Promise<HyperliquidFill[]>[] = isInitialLoad
-        ? [this.fetchRecentFills(address), this.fetchRecentFills(address, 'xyz')]
-        : [
-            this.fetchFillsForWindow(address, clampedStartTime, requestedEnd),
-            this.fetchFillsForWindow(address, clampedStartTime, requestedEnd, 'xyz')
-          ];
+      const promises: Promise<HyperliquidFill[]>[] = [
+        isInitialLoad
+          ? this.fetchRecentFills(address)
+          : this.fetchFillsForWindow(address, clampedStartTime, requestedEnd)
+      ];
 
       const results = await Promise.allSettled(promises);
 
@@ -212,33 +212,22 @@ export class HyperliquidClient {
     return { trades, hasMore, incomplete, duplicateFillsRemoved };
   }
 
-  /** All fills for a wallet since `startTime`, both DEXes, deduped, oldest first. */
+  /**
+   * All fills for a wallet since `startTime` (every perp DEX), deduped,
+   * oldest first. Throws if Hyperliquid fails so callers don't mistake an
+   * outage for "no new fills".
+   */
   async getFillsSince(address: string, startTime: number): Promise<HyperliquidFill[]> {
-    const now = Date.now();
-    const results = await Promise.allSettled([
-      this.fetchFillsForWindow(address, startTime, now),
-      this.fetchFillsForWindow(address, startTime, now, 'xyz')
-    ]);
-
+    const fills = await this.fetchFillsForWindow(address, startTime, Date.now());
     const unique = new Map<string, HyperliquidFill>();
-    for (const result of results) {
-      if (result.status === 'fulfilled') {
-        for (const fill of result.value) {
-          unique.set(this.fillKey(fill), fill);
-        }
-      }
+    for (const fill of fills) {
+      unique.set(this.fillKey(fill), fill);
     }
     return Array.from(unique.values()).sort((a, b) => a.time - b.time);
   }
 
-  private async fetchRecentFills(address: string, dex?: string): Promise<HyperliquidFill[]> {
-    const body: Record<string, string> = {
-      type: 'userFills',
-      user: address
-    };
-    if (dex) {
-      body.dex = dex;
-    }
+  private async fetchRecentFills(address: string): Promise<HyperliquidFill[]> {
+    const body = { type: 'userFills', user: address };
 
     const response = await this.fetchWithTimeout(`${API_URL}/info`, {
       method: 'POST',
@@ -256,23 +245,19 @@ export class HyperliquidClient {
   private async fetchFillsForWindow(
     address: string,
     startTime: number,
-    endTime: number,
-    dex?: string
+    endTime: number
   ): Promise<HyperliquidFill[]> {
     const allFills: HyperliquidFill[] = [];
     let currentStart = startTime;
     const maxIterations = 30;
 
     for (let i = 0; i < maxIterations; i++) {
-      const body: Record<string, unknown> = {
+      const body = {
         type: 'userFillsByTime',
         user: address,
         startTime: currentStart,
         endTime
       };
-      if (dex) {
-        body.dex = dex;
-      }
 
       const response = await this.fetchWithTimeout(`${API_URL}/info`, {
         method: 'POST',

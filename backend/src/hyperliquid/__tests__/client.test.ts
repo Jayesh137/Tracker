@@ -172,8 +172,8 @@ describe('HyperliquidClient', () => {
         tid: 123
       };
 
-      // Same fill returned by both DEX queries must be deduplicated
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse([fill]));
+      // Duplicate fills in a response must be deduplicated
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse([fill, fill]));
 
       const result = await client.getTrades(TEST_WALLET);
 
@@ -193,18 +193,47 @@ describe('HyperliquidClient', () => {
       const result = await client.getTrades(TEST_WALLET);
 
       const types = fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).type);
-      expect(types.sort()).toEqual(['userFills', 'userFills']);
+      // Fills endpoints ignore `dex`: one call already covers every perp DEX
+      expect(types).toEqual(['userFills']);
       expect(result.hasMore).toBe(true);
     });
 
-    it('windowed load pages userFillsByTime for both DEXes', async () => {
+    it('windowed load makes a single userFillsByTime call (no per-DEX duplicate)', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse([]));
 
       await client.getTrades(TEST_WALLET, Date.now() - 1000, Date.now());
 
       const bodies = fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
-      expect(bodies.map(b => b.type)).toEqual(['userFillsByTime', 'userFillsByTime']);
-      expect(bodies.map(b => b.dex ?? 'main').sort()).toEqual(['main', 'xyz']);
+      expect(bodies.map(b => b.type)).toEqual(['userFillsByTime']);
+      expect(bodies[0].dex).toBeUndefined();
+    });
+
+    it('marks the result incomplete when the fills request fails', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({}, false, 429));
+
+      const result = await client.getTrades(TEST_WALLET);
+      expect(result.incomplete).toBe(true);
+      expect(result.trades).toEqual([]);
+    });
+  });
+
+  describe('getFillsSince', () => {
+    it('makes one userFillsByTime call and returns fills oldest first', async () => {
+      const mk = (tid: number, time: number) => ({
+        coin: 'xyz:NVDA', px: '1', sz: '1', side: 'B', time, startPosition: '0', dir: 'Open Long',
+        closedPnl: '0', hash: '0x', oid: tid, crossed: false, fee: '0', tid
+      });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse([mk(2, 200), mk(1, 100)]));
+
+      const fills = await client.getFillsSince(TEST_WALLET, 50);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fills.map(f => f.tid)).toEqual([1, 2]);
+    });
+
+    it('throws when Hyperliquid fails instead of reporting no fills', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({}, false, 429));
+      await expect(client.getFillsSince(TEST_WALLET, 0)).rejects.toThrow();
     });
   });
 
