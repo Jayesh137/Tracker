@@ -7,11 +7,11 @@ import type { Trade } from '../types';
 const CACHE_KEY = (address: string) => `hl-trades-${address.toLowerCase()}`;
 const CACHE_VERSION = 1;
 const MAX_CACHED_FILLS = 50000;
-const BACKFILL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
-const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-const THREE_YEARS_MS = 3 * ONE_YEAR_MS;
-const FIVE_YEARS_MS = 5 * ONE_YEAR_MS;
-const BACKFILL_PARALLELISM = 3;
+// The backend serves at most 2 years (and Hyperliquid only keeps a wallet's
+// ~10k most recent fills), so history is fetched as ONE request the backend
+// pages through sequentially. Parallel 30-day windows used to trip
+// Hyperliquid's rate limit and starve the positions request.
+const HISTORY_LIMIT_MS = 2 * 365 * 24 * 60 * 60 * 1000;
 
 interface CacheEntry {
   v: number;
@@ -32,6 +32,10 @@ let isFirstLoad = true;
 let currentAddress: string | null = null;
 let oldestFetched: number | null = null; // earliest time we've fetched up to
 let loadGeneration = 0;
+// History backfill is only worth its Hyperliquid rate-limit cost while the
+// Fills tab is open; FillsList flips this on mount/unmount.
+let historyWanted = false;
+let historyStarted = false;
 
 async function readCache(address: string): Promise<CacheEntry | null> {
   try {
@@ -110,7 +114,7 @@ export async function loadTrades(address: string) {
     }
 
     if (isFirstLoad) {
-      // Backfill history (up to 3 years) in parallel chunks
+      // Backfill the rest of the available history in the background
       const earliestKnown = result.trades.length > 0
         ? Math.min(...result.trades.map(t => t.timestamp))
         : Date.now();
@@ -118,7 +122,7 @@ export async function loadTrades(address: string) {
       tradesHasMore.set(result.hasMore);
       isFirstLoad = false;
       void writeCache(address);
-      void backfillHistory(thisGeneration);
+      if (historyWanted) startHistory(thisGeneration);
     } else if (added > 0) {
       void writeCache(address);
     }
@@ -132,114 +136,51 @@ export async function loadTrades(address: string) {
   }
 }
 
+function startHistory(generation: number) {
+  if (historyStarted) return;
+  historyStarted = true;
+  void backfillHistory(generation);
+}
+
+/** Called by the Fills tab: fetch older history once the first page is in. */
+export function setHistoryWanted(wanted: boolean) {
+  historyWanted = wanted;
+  if (wanted && !isFirstLoad && currentAddress) startHistory(loadGeneration);
+}
+
 async function backfillHistory(generation: number) {
-  if (!currentAddress) return;
-  const target = Date.now() - THREE_YEARS_MS;
-  if ((oldestFetched ?? Date.now()) <= target) {
+  const address = currentAddress;
+  if (!address) return;
+  const target = Date.now() - HISTORY_LIMIT_MS;
+  const from = oldestFetched ?? Date.now();
+  if (from <= target) {
     tradesBackfilling.set(false);
+    tradesHasMore.set(false);
     return;
   }
 
   tradesBackfilling.set(true);
   try {
-    while (
-      generation === loadGeneration &&
-      currentAddress &&
-      oldestFetched !== null &&
-      oldestFetched > target
-    ) {
-      // Build a batch of N parallel windows working backwards
-      const windows: Array<{ start: number; end: number }> = [];
-      let cursor = oldestFetched;
-      for (let i = 0; i < BACKFILL_PARALLELISM && cursor > target; i++) {
-        const end = cursor - 1;
-        const start = Math.max(end - BACKFILL_WINDOW_MS, target);
-        windows.push({ start, end });
-        cursor = start;
-      }
-
-      const results = await Promise.allSettled(
-        windows.map(w => api.getTrades(currentAddress!, w.start, w.end))
-      );
-
-      if (generation !== loadGeneration) return;
-
-      let advancedTo: number = oldestFetched;
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        const w = windows[i];
-        if (r.status === 'fulfilled') {
-          mergeAndSet(r.value.trades);
-          advancedTo = Math.min(advancedTo, w.start);
-        }
-      }
-
-      // No progress made → bail out
-      if (advancedTo >= oldestFetched) break;
-      oldestFetched = advancedTo;
-      void writeCache(currentAddress);
-    }
+    const result = await api.getTrades(address, target, from - 1);
+    if (generation !== loadGeneration) return;
+    mergeAndSet(result.trades);
+    oldestFetched = target;
+    tradesHasMore.set(false);
+    void writeCache(address);
+  } catch {
+    // Keep what we have; "Load older fills" stays visible to retry
   } finally {
     if (generation === loadGeneration) tradesBackfilling.set(false);
   }
 }
 
-// Manual "Load older" — extends one year further back per click, up to 5 years
+// Manual "Load older" — retries the history backfill if it failed
 export async function loadMoreTrades() {
-  if (!currentAddress || oldestFetched === null || get(tradesLoadingMore)) return;
-  const earliestAllowed = Date.now() - FIVE_YEARS_MS;
-  if (oldestFetched <= earliestAllowed) {
-    tradesHasMore.set(false);
-    return;
-  }
-
+  if (!currentAddress || get(tradesLoadingMore) || get(tradesBackfilling)) return;
   tradesLoadingMore.set(true);
   const thisGeneration = loadGeneration;
-  const target = Math.max(oldestFetched - ONE_YEAR_MS, earliestAllowed);
-
   try {
-    while (
-      thisGeneration === loadGeneration &&
-      currentAddress &&
-      oldestFetched !== null &&
-      oldestFetched > target
-    ) {
-      const windows: Array<{ start: number; end: number }> = [];
-      let cursor = oldestFetched;
-      for (let i = 0; i < BACKFILL_PARALLELISM && cursor > target; i++) {
-        const end = cursor - 1;
-        const start = Math.max(end - BACKFILL_WINDOW_MS, target);
-        windows.push({ start, end });
-        cursor = start;
-      }
-
-      const results = await Promise.allSettled(
-        windows.map(w => api.getTrades(currentAddress!, w.start, w.end))
-      );
-
-      if (thisGeneration !== loadGeneration) return;
-
-      let advancedTo: number = oldestFetched;
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        const w = windows[i];
-        if (r.status === 'fulfilled') {
-          mergeAndSet(r.value.trades);
-          advancedTo = Math.min(advancedTo, w.start);
-        }
-      }
-
-      if (advancedTo >= oldestFetched) break;
-      oldestFetched = advancedTo;
-      void writeCache(currentAddress);
-    }
-
-    if (oldestFetched !== null && oldestFetched <= earliestAllowed) {
-      tradesHasMore.set(false);
-    }
-  } catch (e: any) {
-    if (thisGeneration !== loadGeneration) return;
-    tradesError.set(e.message);
+    await backfillHistory(thisGeneration);
   } finally {
     if (thisGeneration === loadGeneration) tradesLoadingMore.set(false);
   }
@@ -259,6 +200,7 @@ export function resetTradesState() {
   loadGeneration++;
   lastKnownTradeId = null;
   isFirstLoad = true;
+  historyStarted = false;
   currentAddress = null;
   oldestFetched = null;
   trades.set([]);

@@ -172,11 +172,8 @@ describe('HyperliquidClient', () => {
         tid: 123
       };
 
-      vi.spyOn(globalThis, 'fetch')
-        .mockResolvedValueOnce(jsonResponse([fill]))
-        .mockResolvedValueOnce(jsonResponse([]))
-        .mockResolvedValueOnce(jsonResponse([fill]))
-        .mockResolvedValueOnce(jsonResponse([]));
+      // Same fill returned by both DEX queries must be deduplicated
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse([fill]));
 
       const result = await client.getTrades(TEST_WALLET);
 
@@ -188,6 +185,26 @@ describe('HyperliquidClient', () => {
         size: 2.5
       });
       expect(result.incomplete).toBe(false);
+    });
+
+    it('initial load uses only the recent-fills endpoint (no paged time windows)', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse([]));
+
+      const result = await client.getTrades(TEST_WALLET);
+
+      const types = fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).type);
+      expect(types.sort()).toEqual(['userFills', 'userFills']);
+      expect(result.hasMore).toBe(true);
+    });
+
+    it('windowed load pages userFillsByTime for both DEXes', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse([]));
+
+      await client.getTrades(TEST_WALLET, Date.now() - 1000, Date.now());
+
+      const bodies = fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+      expect(bodies.map(b => b.type)).toEqual(['userFillsByTime', 'userFillsByTime']);
+      expect(bodies.map(b => b.dex ?? 'main').sort()).toEqual(['main', 'xyz']);
     });
   });
 

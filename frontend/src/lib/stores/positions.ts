@@ -13,6 +13,7 @@ export const positionsLastUpdated = writable<number | null>(null);
 
 let consecutiveFailures = 0;
 let previousByAddress = new Map<string, Position[]>();
+const accountByAddress = new Map<string, AccountSummary>();
 let currentAddress: string | null = null;
 let generation = 0;
 
@@ -22,6 +23,12 @@ export async function loadPositions(address: string) {
   if (normalized !== currentAddress) {
     currentAddress = normalized;
     generation++;
+    // Never show the previous wallet's data under the new name: show this
+    // wallet's last snapshot instantly (or the skeleton) while fetching.
+    positions.set(previousByAddress.get(normalized) ?? []);
+    accountSummary.set(accountByAddress.get(normalized) ?? null);
+    positionChanges.set([]);
+    positionsError.set(null);
   }
   const thisGeneration = generation;
 
@@ -36,6 +43,7 @@ export async function loadPositions(address: string) {
     previousByAddress.set(normalized, data.positions);
     positions.set(data.positions);
     accountSummary.set(data.account);
+    accountByAddress.set(normalized, data.account);
     positionsLastUpdated.set(Date.now());
     consecutiveFailures = 0;
   } catch (e: any) {

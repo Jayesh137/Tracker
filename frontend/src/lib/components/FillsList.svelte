@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import FillGroup from './FillGroup.svelte';
+  import { setHistoryWanted } from '../stores/trades';
   import * as ToggleGroup from '$lib/components/ui/toggle-group';
   import * as InputGroup from '$lib/components/ui/input-group';
   import * as Empty from '$lib/components/ui/empty';
@@ -19,6 +21,11 @@
   export let hasMore: boolean = false;
   export let error: string | null = null;
   export let onLoadMore: (() => void) | null = null;
+
+  onMount(() => {
+    setHistoryWanted(true);
+    return () => setHistoryWanted(false);
+  });
 
   type FilterMode = 'all' | 'opens' | 'closes' | 'profitable' | 'large';
   const FILTERS: { value: FilterMode; label: string }[] = [

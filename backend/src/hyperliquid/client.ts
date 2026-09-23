@@ -156,8 +156,11 @@ export class HyperliquidClient {
     // Determine if this is an initial load (no params at all)
     const isInitialLoad = startTime === undefined && endTime === undefined;
 
-    // Defaults: initial load fetches the last 30 days via time-windowed endpoint
-    // (in addition to userFills which gives the latest 2000 across all time).
+    // Initial load (no params): only userFills — the latest ~2000 fills per
+    // DEX in one request each. Paging the last 30 days as well cost very
+    // active wallets most of Hyperliquid's per-minute weight budget and
+    // starved the positions request; older history is fetched by explicit
+    // time windows (the Fills tab backfill).
     const requestedStart = startTime ?? (now - THIRTY_DAYS_MS);
     const requestedEnd = endTime ?? now;
     const clampedStartTime = Math.max(requestedStart, oldestAllowed);
@@ -166,20 +169,12 @@ export class HyperliquidClient {
     const allFills: HyperliquidFill[] = [];
 
     try {
-      const promises: Promise<HyperliquidFill[]>[] = [
-        // Always pull the time-windowed range from both DEXes.
-        this.fetchFillsForWindow(address, clampedStartTime, requestedEnd),
-        this.fetchFillsForWindow(address, clampedStartTime, requestedEnd, 'xyz')
-      ];
-
-      if (isInitialLoad) {
-        // Also pull userFills (the latest ~2000 fills across all time)
-        // so the recent view is populated even if the wallet has gaps.
-        promises.push(
-          this.fetchRecentFills(address),
-          this.fetchRecentFills(address, 'xyz')
-        );
-      }
+      const promises: Promise<HyperliquidFill[]>[] = isInitialLoad
+        ? [this.fetchRecentFills(address), this.fetchRecentFills(address, 'xyz')]
+        : [
+            this.fetchFillsForWindow(address, clampedStartTime, requestedEnd),
+            this.fetchFillsForWindow(address, clampedStartTime, requestedEnd, 'xyz')
+          ];
 
       const results = await Promise.allSettled(promises);
 
