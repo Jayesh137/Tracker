@@ -7,7 +7,7 @@ A PWA that tracks Hyperliquid DEX wallets in real-time and sends push notificati
 - Real-time trade alerts via WebSocket
 - Push notifications (work when the app is closed; deduplicated across restarts/reconnects)
 - Catch-up notifications for fills missed while the server slept
-- Live positions and full fills history (backfilled up to 3 years, cached on-device)
+- Live positions and fills history (recent fills first; older history, up to 2 years / Hyperliquid's latest 10k fills, loads when the Fills tab is open; cached on-device)
 - Open order, TWAP, and funding insight signals
 - Track up to 10 wallets
 - Static API token protecting mutating endpoints

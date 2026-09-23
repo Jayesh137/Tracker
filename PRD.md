@@ -88,7 +88,6 @@ Single user (the developer) who wants to follow 1-3 successful Hyperliquid trade
   - Coin, side, size, price
   - PnL for closes
 - Wallet dropdown (when tracking multiple)
-- Intent signals for open orders, TWAP slices, and funding cost
 - Pull-to-refresh
 - Auto-refresh every 15 seconds
 
@@ -154,7 +153,7 @@ Single user (the developer) who wants to follow 1-3 successful Hyperliquid trade
 
 **Files:**
 - `src/App.svelte` - dashboard cockpit
-- `src/lib/components` - wallet, position, fills, insights, settings components
+- `src/lib/components` - wallet, position, fills, settings components
 - `src/lib/stores` - wallet, position, trade, insight, stream, and preference state
 - `src/app.css` - mobile-first responsive design
 - `vite.config.ts` - PWA manifest and service worker configuration

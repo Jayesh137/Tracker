@@ -62,23 +62,24 @@ frontend/
 │   │   │   ├── Header.svelte               # App header + wallet dropdown
 │   │   │   ├── TabBar.svelte               # Positions / Fills tabs
 │   │   │   ├── AccountBalance.svelte       # Account value summary
+│   │   │   ├── AnimatedNumber.svelte       # Tweened number for account value
 │   │   │   ├── PositionCard.svelte         # Single position display
 │   │   │   ├── PositionCardSkeleton.svelte # Loading state
 │   │   │   ├── PositionChanges.svelte      # Recent position deltas
 │   │   │   ├── FillsList.svelte            # Fills tab (filters, day sections)
 │   │   │   ├── FillGroup.svelte            # Coin/direction group of fills
 │   │   │   ├── FillRow.svelte              # Single fill row
-│   │   │   ├── WalletInsights.svelte       # Open orders / TWAP / funding
 │   │   │   ├── WalletDropdown.svelte       # Wallet switcher
-│   │   │   ├── AddWallet.svelte            # Add-wallet modal
+│   │   │   ├── AddWallet.svelte            # Add-wallet bottom sheet (lazy-loaded)
+│   │   │   ├── SettingsDrawer.svelte       # Settings bottom sheet (lazy-loaded)
 │   │   │   ├── NotificationSettings.svelte # Push/sound/token/compact settings
-│   │   │   └── Toast.svelte                # Toast notifications
+│   │   │   ├── Toast.svelte                # svelte-sonner Toaster
+│   │   │   └── ui/                         # shadcn-svelte components (bits-ui + Tailwind)
 │   │   │
 │   │   ├── stores/
 │   │   │   ├── wallets.ts            # Wallet list (server-authoritative, IDB cache)
 │   │   │   ├── positions.ts          # Positions state
-│   │   │   ├── trades.ts             # Fills history + 3-year backfill + IDB cache
-│   │   │   ├── walletInsights.ts     # Orders/TWAP/funding state
+│   │   │   ├── trades.ts             # Fills history (history backfill on Fills tab) + IDB cache
 │   │   │   ├── liveStream.ts         # SSE connection for live fills
 │   │   │   ├── preferences.ts        # Pinned wallets, compact mode
 │   │   │   └── toast.ts              # Toast queue
