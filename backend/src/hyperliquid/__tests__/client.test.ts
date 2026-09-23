@@ -154,6 +154,110 @@ describe('HyperliquidClient', () => {
     });
   });
 
+  describe('perp DEX discovery', () => {
+    const perp = (positions: Array<{ coin: string; szi: string }>, value: string, margin = '0') => ({
+      assetPositions: positions.map(p => ({
+        type: 'oneWay',
+        position: {
+          coin: p.coin, entryPx: '10', leverage: { type: 'cross', value: 5 }, liquidationPx: null,
+          marginUsed: margin, maxTradeSzs: ['0', '0'], positionValue: '0', returnOnEquity: '0',
+          szi: p.szi, unrealizedPnl: '0'
+        }
+      })),
+      marginSummary: { accountValue: value, totalMarginUsed: margin, totalNtlPos: '0', totalRawUsd: '0' },
+      withdrawable: '0'
+    });
+
+    function mockDexes(overrides: Record<string, () => unknown> = {}) {
+      const calls: string[] = [];
+      const handlers: Record<string, (body: any) => unknown> = {
+        'perpDexs': () => [null, { name: 'xyz' }, { name: 'flx' }, { name: 'km' }],
+        'clearinghouseState': () => perp([{ coin: 'BTC', szi: '1' }], '1000', '100'),
+        'clearinghouseState:xyz': () => perp([], '0'),
+        'clearinghouseState:flx': () => perp([{ coin: 'flx:GOLD', szi: '2' }], '500', '50'),
+        'clearinghouseState:km': () => perp([], '0'),
+        'allMids': () => ({ BTC: '100000' }),
+        'spotClearinghouseState': () => ({ balances: [] }),
+        'portfolio': () => [['day', { accountValueHistory: [[1, '1500']], pnlHistory: [], vlm: '0' }]],
+        ...overrides
+      };
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        const key = body.dex ? `${body.type}:${body.dex}` : body.type;
+        calls.push(key);
+        const handler = handlers[key] ?? handlers[body.type];
+        if (!handler) return jsonResponse({}, false, 500);
+        const data = handler(body);
+        if (data instanceof Error) throw data;
+        return jsonResponse(data);
+      });
+      return calls;
+    }
+
+    it('includes positions and margin from any perp DEX the wallet uses', async () => {
+      mockDexes();
+      const result = await client.getPositions(TEST_WALLET);
+
+      expect(result.positions.map(p => p.coin).sort()).toEqual(['BTC', 'flx:GOLD']);
+      expect(result.account.totalMarginUsed).toBe(150);
+    });
+
+    it('after discovery, only polls DEXes where the wallet is active', async () => {
+      const calls = mockDexes();
+      await client.getPositions(TEST_WALLET);
+      calls.length = 0;
+
+      await client.getPositions(TEST_WALLET);
+
+      const states = calls.filter(c => c.startsWith('clearinghouseState')).sort();
+      expect(states).toEqual(['clearinghouseState', 'clearinghouseState:flx']);
+      expect(calls).not.toContain('perpDexs');
+    });
+
+    it('starts polling a DEX as soon as a fill on it is seen', async () => {
+      const calls = mockDexes();
+      await client.getPositions(TEST_WALLET);
+      client.noteFillCoin(TEST_WALLET, 'km:OIL');
+      calls.length = 0;
+
+      await client.getPositions(TEST_WALLET);
+
+      expect(calls).toContain('clearinghouseState:km');
+    });
+
+    it('keeps a DEX first seen in a fill that arrives during a background refresh', async () => {
+      let gate: Promise<void> | null = null;
+      let release!: () => void;
+      const calls = mockDexes({
+        'clearinghouseState:km': () => (gate ? gate.then(() => perp([], '0')) : perp([], '0'))
+      });
+      const t0 = Date.now();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(t0);
+      await client.getPositions(TEST_WALLET); // discovery: km inactive
+
+      // Cache goes stale; the next request refreshes in the background while
+      // km looks inactive, but a km fill lands before the refresh finishes
+      now.mockReturnValue(t0 + 31 * 60 * 1000);
+      gate = new Promise<void>(r => (release = r));
+      await client.getPositions(TEST_WALLET);
+      client.noteFillCoin(TEST_WALLET, 'km:OIL');
+      release();
+      await new Promise(r => setTimeout(r, 10));
+
+      calls.length = 0;
+      await client.getPositions(TEST_WALLET);
+      expect(calls).toContain('clearinghouseState:km');
+    });
+
+    it('falls back to the xyz DEX when the DEX list is unavailable', async () => {
+      const calls = mockDexes({ 'perpDexs': () => new Error('down') });
+      await client.getPositions(TEST_WALLET);
+
+      const states = calls.filter(c => c.startsWith('clearinghouseState')).sort();
+      expect(states).toEqual(['clearinghouseState', 'clearinghouseState:xyz']);
+    });
+  });
+
   describe('getTrades', () => {
     it('should fetch, deduplicate, and transform fills', async () => {
       const fill = {

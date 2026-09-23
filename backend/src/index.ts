@@ -83,6 +83,8 @@ async function main() {
   // Broadcast + notify a single (already-deduped) fill
   const notifyFill = async (fill: HyperliquidFill, wallet: string) => {
     console.log(`[Fill] ${wallet} traded ${fill.sz} ${fill.coin} @ ${fill.px}`);
+    // A fill on a builder DEX (e.g. "flx:GOLD") means positions must poll it
+    hlClient.noteFillCoin(wallet, fill.coin);
     broadcastFill(fill, wallet, hlClient.transformFill(fill));
     const { title, body } = formatTradeNotification(fill, wallet);
     await pushToAll(title, body);
@@ -138,6 +140,8 @@ async function main() {
   const subscribeToWallet = (address: string) => {
     fillTracker.initialize(address, Date.now());
     hlWebSocket.subscribeToWallet(address, handleFill, handleWalletEvent);
+    // Find the wallet's perp DEXes now, not on its first positions request
+    hlClient.prewarmDexes(address);
   };
 
   const unsubscribeFromWallet = (address: string) => {

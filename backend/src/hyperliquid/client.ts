@@ -13,8 +13,18 @@ import type {
 
 const API_URL = 'https://api.hyperliquid.xyz';
 const REQUEST_TIMEOUT_MS = 7_000;
+// Builder-deployed (HIP-3) perp DEXes each have their own clearinghouse.
+// Positions poll only the DEXes a wallet actually uses; the set is
+// rediscovered in the background and extended instantly by live fills.
+const DEX_LIST_TTL_MS = 60 * 60 * 1000;
+const ACTIVE_DEX_TTL_MS = 30 * 60 * 1000;
+const FALLBACK_DEXES = ['xyz'];
 
 export class HyperliquidClient {
+  private dexList: { names: string[]; at: number } | null = null;
+  private activeDexes = new Map<string, { dexes: Set<string>; at: number }>();
+  private discovering = new Map<string, Promise<Set<string>>>();
+
   private async fetchWithTimeout(url: string, options: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -47,10 +57,96 @@ export class HyperliquidClient {
     return this.postInfo<Record<string, string>>(body);
   }
 
+  /** Record that a wallet traded on a builder DEX (coin "dex:COIN"). */
+  noteFillCoin(address: string, coin: string): void {
+    const sep = coin.indexOf(':');
+    if (sep <= 0) return;
+    const dex = coin.slice(0, sep);
+    const key = address.toLowerCase();
+    const entry = this.activeDexes.get(key);
+    if (entry) entry.dexes.add(dex);
+    else this.activeDexes.set(key, { dexes: new Set([dex]), at: 0 });
+  }
+
+  /** Discover a wallet's DEXes ahead of its first positions request. */
+  prewarmDexes(address: string): void {
+    void this.getActiveDexes(address).catch(() => {});
+  }
+
+  private async getPerpDexNames(): Promise<string[] | null> {
+    if (this.dexList && Date.now() - this.dexList.at < DEX_LIST_TTL_MS) return this.dexList.names;
+    try {
+      const list = await this.postInfo<Array<{ name: string } | null>>({ type: 'perpDexs' });
+      const names = list.filter((d): d is { name: string } => !!d?.name).map(d => d.name);
+      this.dexList = { names, at: Date.now() };
+      return names;
+    } catch {
+      return this.dexList?.names ?? null;
+    }
+  }
+
+  /**
+   * Builder DEXes to poll for this wallet. Only a never-seen wallet waits for
+   * discovery; a stale set is served immediately and refreshed in background.
+   */
+  private async getActiveDexes(address: string): Promise<string[]> {
+    const key = address.toLowerCase();
+    const cached = this.activeDexes.get(key);
+    const fresh = cached && cached.at > 0 && Date.now() - cached.at < ACTIVE_DEX_TTL_MS;
+    if (fresh) return [...cached.dexes];
+
+    let pending = this.discovering.get(key);
+    if (!pending) {
+      // Snapshot, so fills noted while discovery runs are recognised as new
+      pending = this.discoverDexes(address, cached ? new Set(cached.dexes) : undefined)
+        .finally(() => this.discovering.delete(key));
+      this.discovering.set(key, pending);
+    }
+    if (cached && cached.at > 0) {
+      pending.catch(() => {});
+      return [...cached.dexes];
+    }
+    return [...(await pending)];
+  }
+
+  private async discoverDexes(address: string, known?: Set<string>): Promise<Set<string>> {
+    const key = address.toLowerCase();
+    const names = await this.getPerpDexNames();
+    if (!names) {
+      // DEX list unavailable: keep today's behaviour and retry next time
+      return new Set([...(known ?? []), ...FALLBACK_DEXES]);
+    }
+
+    const states = await Promise.all(names.map(dex =>
+      this.postInfo<HyperliquidClearinghouseState>({ type: 'clearinghouseState', user: address, dex })
+        .then(state => ({ dex, state }))
+        .catch(() => ({ dex, state: null }))
+    ));
+
+    const active = new Set<string>();
+    for (const { dex, state } of states) {
+      if (!state) {
+        // Couldn't check (e.g. rate limited): keep polling what we already knew
+        if (known?.has(dex) || FALLBACK_DEXES.includes(dex)) active.add(dex);
+        continue;
+      }
+      const value = parseFloat(state.marginSummary?.accountValue ?? '0') || 0;
+      if (state.assetPositions?.length || value > 0) active.add(dex);
+    }
+    // Fills seen while discovery was running
+    for (const dex of this.activeDexes.get(key)?.dexes ?? []) {
+      if (!known?.has(dex)) active.add(dex);
+    }
+    this.activeDexes.set(key, { dexes: active, at: Date.now() });
+    return active;
+  }
+
   async getPositions(address: string): Promise<PositionsResponse> {
-    // Fetch positions, prices (both default and xyz DEX), spot balances and
-    // Hyperliquid's own portfolio total in parallel
-    const [defaultResponse, xyzResponse, defaultMidsResult, xyzMidsResult, spotState, portfolio] = await Promise.all([
+    const dexes = await this.getActiveDexes(address);
+
+    // Main DEX + the wallet's builder DEXes, their prices, spot balances and
+    // Hyperliquid's own portfolio total, all in parallel
+    const [defaultResponse, dexStates, defaultMids, dexMids, spotState, portfolio] = await Promise.all([
       this.fetchWithTimeout(`${API_URL}/info`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -59,52 +155,40 @@ export class HyperliquidClient {
           user: address
         })
       }),
-      this.fetchWithTimeout(`${API_URL}/info`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'clearinghouseState',
-          user: address,
-          dex: 'xyz'
-        })
-      }).catch(() => null),
+      Promise.all(dexes.map(dex =>
+        this.postInfo<HyperliquidClearinghouseState>({ type: 'clearinghouseState', user: address, dex })
+          .catch(() => null)
+      )),
       this.getAllMids().catch(() => ({})),
-      this.getAllMids('xyz').catch(() => ({})),
+      Promise.all(dexes.map(dex => this.getAllMids(dex).catch(() => ({})))),
       this.postInfo<HyperliquidSpotState>({ type: 'spotClearinghouseState', user: address }).catch(() => null),
       this.postInfo<HyperliquidPortfolio>({ type: 'portfolio', user: address }).catch(() => null)
     ]);
 
-    // Merge mids from both DEXes
-    const mids = { ...defaultMidsResult, ...xyzMidsResult };
+    const mids: Record<string, string> = Object.assign({}, defaultMids, ...dexMids);
 
     if (!defaultResponse.ok) {
       throw new Error(`Hyperliquid API error: ${defaultResponse.status}`);
     }
 
     const defaultData: HyperliquidClearinghouseState = await defaultResponse.json();
-    const defaultPositions = defaultData.assetPositions
-      .filter(ap => parseFloat(ap.position.szi) !== 0)
-      .map(ap => this.transformPosition(ap.position, mids[ap.position.coin]));
+    const positions = this.openPositions(defaultData, mids);
 
-    // Perp account across both DEXes. "Available" uses the API's withdrawable
-    // (accountValue - marginUsed goes negative on leveraged cross positions).
+    // Perp account across all polled DEXes. "Available" uses the API's
+    // withdrawable (accountValue - marginUsed goes negative on leveraged
+    // cross positions).
     let perpValue = parseFloat(defaultData.marginSummary.accountValue) || 0;
     let totalMarginUsed = parseFloat(defaultData.marginSummary.totalMarginUsed) || 0;
     let withdrawable = parseFloat(defaultData.withdrawable ?? '') || 0;
 
-    // xyz DEX might not exist for all wallets, so handle gracefully
-    let xyzPositions: Position[] = [];
-    if (xyzResponse?.ok) {
-      const xyzData: HyperliquidClearinghouseState = await xyzResponse.json();
-      if (xyzData.assetPositions) {
-        xyzPositions = xyzData.assetPositions
-          .filter(ap => parseFloat(ap.position.szi) !== 0)
-          .map(ap => this.transformPosition(ap.position, mids[ap.position.coin]));
-      }
-      if (xyzData.marginSummary) {
-        perpValue += parseFloat(xyzData.marginSummary.accountValue) || 0;
-        totalMarginUsed += parseFloat(xyzData.marginSummary.totalMarginUsed) || 0;
-        withdrawable += parseFloat(xyzData.withdrawable ?? '') || 0;
+    // A builder DEX failing shouldn't blank the whole view
+    for (const state of dexStates) {
+      if (!state) continue;
+      positions.push(...this.openPositions(state, mids));
+      if (state.marginSummary) {
+        perpValue += parseFloat(state.marginSummary.accountValue) || 0;
+        totalMarginUsed += parseFloat(state.marginSummary.totalMarginUsed) || 0;
+        withdrawable += parseFloat(state.withdrawable ?? '') || 0;
       }
     }
 
@@ -125,10 +209,13 @@ export class HyperliquidClient {
       availableBalance: withdrawable + freeSpotUsdc
     };
 
-    return {
-      positions: [...defaultPositions, ...xyzPositions],
-      account
-    };
+    return { positions, account };
+  }
+
+  private openPositions(state: HyperliquidClearinghouseState, mids: Record<string, string>): Position[] {
+    return (state.assetPositions ?? [])
+      .filter(ap => parseFloat(ap.position.szi) !== 0)
+      .map(ap => this.transformPosition(ap.position, mids[ap.position.coin]));
   }
 
   /** Latest point of the 1-day account value history, or null if missing. */
