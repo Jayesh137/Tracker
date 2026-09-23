@@ -4,8 +4,7 @@ import type {
   HyperliquidFunding,
   HyperliquidOpenOrder,
   HyperliquidPosition,
-  HyperliquidSpotAssetCtx,
-  HyperliquidSpotMeta,
+  HyperliquidPortfolio,
   HyperliquidSpotState,
   HyperliquidTwapSliceFill,
   FundingInsight,
@@ -56,8 +55,9 @@ export class HyperliquidClient {
   }
 
   async getPositions(address: string): Promise<PositionsResponse> {
-    // Fetch positions, prices (both default and xyz DEX), and spot balances in parallel
-    const [defaultResponse, xyzResponse, defaultMidsResult, xyzMidsResult, spotState, spotMetaCtxs] = await Promise.all([
+    // Fetch positions, prices (both default and xyz DEX), spot balances and
+    // Hyperliquid's own portfolio total in parallel
+    const [defaultResponse, xyzResponse, defaultMidsResult, xyzMidsResult, spotState, portfolio] = await Promise.all([
       this.fetchWithTimeout(`${API_URL}/info`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -78,7 +78,7 @@ export class HyperliquidClient {
       this.getAllMids().catch(() => ({})),
       this.getAllMids('xyz').catch(() => ({})),
       this.postInfo<HyperliquidSpotState>({ type: 'spotClearinghouseState', user: address }).catch(() => null),
-      this.postInfo<[HyperliquidSpotMeta, HyperliquidSpotAssetCtx[]]>({ type: 'spotMetaAndAssetCtxs' }).catch(() => null)
+      this.postInfo<HyperliquidPortfolio>({ type: 'portfolio', user: address }).catch(() => null)
     ]);
 
     // Merge mids from both DEXes
@@ -115,14 +115,21 @@ export class HyperliquidClient {
       }
     }
 
-    // Spot holdings count toward account value (Hyperliquid UI includes them);
-    // spot USDC also counts as deployable balance.
-    const { spotValue, spotUsdc } = this.computeSpotValue(spotState, spotMetaCtxs);
+    // Spot USDC: on unified accounts the USDC backing perp margin shows up as
+    // `hold` and is already inside the perp account value — only the free
+    // part adds to account value and to what can be deployed.
+    const usdc = spotState?.balances?.find(b => b.coin === 'USDC');
+    const freeSpotUsdc = usdc
+      ? Math.max(0, (parseFloat(usdc.total) || 0) - (parseFloat(usdc.hold) || 0))
+      : 0;
 
+    // Account value: Hyperliquid's own portfolio total (perps + spot at its
+    // prices). Thin spot books make our own spot pricing unreliable, so fall
+    // back to perps + free USDC only when portfolio is unavailable.
     const account: AccountSummary = {
-      accountValue: perpValue + spotValue,
+      accountValue: this.latestPortfolioValue(portfolio) ?? perpValue + freeSpotUsdc,
       totalMarginUsed,
-      availableBalance: withdrawable + spotUsdc
+      availableBalance: withdrawable + freeSpotUsdc
     };
 
     return {
@@ -131,40 +138,13 @@ export class HyperliquidClient {
     };
   }
 
-  /** Values spot balances in USDC using mid prices of USDC-quoted pairs. */
-  private computeSpotValue(
-    state: HyperliquidSpotState | null,
-    metaCtxs: [HyperliquidSpotMeta, HyperliquidSpotAssetCtx[]] | null
-  ): { spotValue: number; spotUsdc: number } {
-    if (!state?.balances?.length) return { spotValue: 0, spotUsdc: 0 };
-
-    const prices = new Map<string, number>();
-    if (metaCtxs) {
-      const [meta, ctxs] = metaCtxs;
-      const tokenNames = new Map(meta.tokens.map(t => [t.index, t.name]));
-      meta.universe.forEach((pair, i) => {
-        const mid = parseFloat(ctxs[i]?.midPx || '') || 0;
-        if (!mid) return;
-        const [baseToken, quoteToken] = pair.tokens;
-        if (quoteToken !== 0) return; // only USDC-quoted pairs
-        const name = tokenNames.get(baseToken);
-        if (name && !prices.has(name)) prices.set(name, mid);
-      });
-    }
-
-    let spotValue = 0;
-    let spotUsdc = 0;
-    for (const balance of state.balances) {
-      const amount = parseFloat(balance.total) || 0;
-      if (amount === 0) continue;
-      if (balance.coin === 'USDC') {
-        spotValue += amount;
-        spotUsdc += amount;
-      } else {
-        spotValue += amount * (prices.get(balance.coin) ?? 0);
-      }
-    }
-    return { spotValue, spotUsdc };
+  /** Latest point of the 1-day account value history, or null if missing. */
+  private latestPortfolioValue(portfolio: HyperliquidPortfolio | null): number | null {
+    const day = portfolio?.find(([period]) => period === 'day')?.[1];
+    const last = day?.accountValueHistory?.[day.accountValueHistory.length - 1];
+    if (!last) return null;
+    const value = parseFloat(last[1]);
+    return Number.isFinite(value) ? value : null;
   }
 
   async getTrades(address: string, startTime?: number, endTime?: number): Promise<TradesResponse> {

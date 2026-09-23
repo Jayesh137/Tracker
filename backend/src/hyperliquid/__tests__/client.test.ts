@@ -21,95 +21,132 @@ describe('HyperliquidClient', () => {
   });
 
   describe('getPositions', () => {
-    it('includes spot balances in account value and uses withdrawable for available', async () => {
-      vi.spyOn(globalThis, 'fetch')
-        .mockResolvedValueOnce(jsonResponse({
-          assetPositions: [{
-            type: 'oneWay',
-            position: {
-              coin: 'ETH',
-              entryPx: '3421.5',
-              leverage: { type: 'cross', value: 10 },
-              liquidationPx: '3000.0',
-              marginUsed: '342.15',
-              maxTradeSzs: ['100', '100'],
-              positionValue: '8553.75',
-              returnOnEquity: '0.15',
-              szi: '2.5',
-              unrealizedPnl: '125.50'
-            }
-          }],
-          marginSummary: {
-            accountValue: '10000',
-            totalMarginUsed: '342.15',
-            totalNtlPos: '8553.75',
-            totalRawUsd: '9657.85'
-          },
+    const ETH_POSITION = {
+      type: 'oneWay',
+      position: {
+        coin: 'ETH',
+        entryPx: '3421.5',
+        leverage: { type: 'cross', value: 10 },
+        liquidationPx: '3000.0',
+        marginUsed: '342.15',
+        maxTradeSzs: ['100', '100'],
+        positionValue: '8553.75',
+        returnOnEquity: '0.15',
+        szi: '2.5',
+        unrealizedPnl: '125.50'
+      }
+    };
+    const emptyPerp = {
+      assetPositions: [],
+      marginSummary: { accountValue: '0', totalMarginUsed: '0', totalNtlPos: '0', totalRawUsd: '0' },
+      withdrawable: '0'
+    };
+
+    // Route mocked Hyperliquid /info calls by request type (order-independent)
+    function mockInfo(handlers: Record<string, (body: any) => unknown>) {
+      return vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        const key = body.dex ? `${body.type}:${body.dex}` : body.type;
+        const handler = handlers[key] ?? handlers[body.type];
+        if (!handler) return jsonResponse({ error: `unmocked ${key}` }, false, 500);
+        const data = handler(body);
+        if (data instanceof Error) throw data;
+        return jsonResponse(data);
+      });
+    }
+
+    const portfolio = (total: string) => [
+      ['day', { accountValueHistory: [[1, '1'], [2, total]], pnlHistory: [], vlm: '0' }],
+      ['perpDay', { accountValueHistory: [[2, '0']], pnlHistory: [], vlm: '0' }]
+    ];
+
+    it("uses Hyperliquid's portfolio total as account value", async () => {
+      mockInfo({
+        'clearinghouseState': () => ({
+          assetPositions: [ETH_POSITION],
+          marginSummary: { accountValue: '10000', totalMarginUsed: '342.15', totalNtlPos: '8553.75', totalRawUsd: '9657.85' },
           withdrawable: '9657.85'
-        }))
-        .mockResolvedValueOnce(jsonResponse({
-          assetPositions: [],
-          marginSummary: {
-            accountValue: '0',
-            totalMarginUsed: '0',
-            totalNtlPos: '0',
-            totalRawUsd: '0'
-          },
-          withdrawable: '0'
-        }))
-        .mockResolvedValueOnce(jsonResponse({ ETH: '3500' }))
-        .mockResolvedValueOnce(jsonResponse({}))
-        // spotClearinghouseState: 5000 USDC + 100 HYPE
-        .mockResolvedValueOnce(jsonResponse({
+        }),
+        'clearinghouseState:xyz': () => emptyPerp,
+        'allMids': () => ({ ETH: '3500' }),
+        'allMids:xyz': () => ({}),
+        'spotClearinghouseState': () => ({
           balances: [
             { coin: 'USDC', token: 0, total: '5000', hold: '0', entryNtl: '0' },
-            { coin: 'HYPE', token: 150, total: '100', hold: '0', entryNtl: '0' }
+            // Illiquid token with a nonsense spot mid must not inflate the value
+            { coin: 'MAX', token: 734, total: '10000000', hold: '0', entryNtl: '0' }
           ]
-        }))
-        // spotMetaAndAssetCtxs: HYPE/USDC pair mid = 40
-        .mockResolvedValueOnce(jsonResponse([
-          {
-            tokens: [
-              { name: 'USDC', index: 0 },
-              { name: 'HYPE', index: 150 }
-            ],
-            universe: [{ name: '@107', tokens: [150, 0], index: 0 }]
-          },
-          [{ midPx: '40' }]
-        ]));
+        }),
+        'portfolio': () => portfolio('15123.45')
+      });
 
       const result = await client.getPositions(TEST_WALLET);
 
       expect(result.positions).toHaveLength(1);
-      expect(result.positions[0]).toMatchObject({
-        coin: 'ETH',
-        size: 2.5,
-        currentPrice: 3500,
-        side: 'long'
-      });
-      // perps 10000 + spot USDC 5000 + 100 HYPE @ 40 = 19000
-      expect(result.account.accountValue).toBe(19000);
-      // withdrawable 9657.85 + spot USDC 5000 (never negative like value - margin)
-      expect(result.account.availableBalance).toBe(14657.85);
+      expect(result.positions[0]).toMatchObject({ coin: 'ETH', size: 2.5, currentPrice: 3500, side: 'long' });
+      expect(result.account.accountValue).toBe(15123.45);
       expect(result.account.totalMarginUsed).toBe(342.15);
+      // withdrawable 9657.85 + free spot USDC 5000
+      expect(result.account.availableBalance).toBe(14657.85);
     });
 
-    it('falls back to perp-only account value when spot endpoints fail', async () => {
-      vi.spyOn(globalThis, 'fetch')
-        .mockResolvedValueOnce(jsonResponse({
+    it('does not count spot USDC held as perp margin (unified account) as available', async () => {
+      mockInfo({
+        'clearinghouseState': () => ({
+          assetPositions: [ETH_POSITION],
+          marginSummary: { accountValue: '2600', totalMarginUsed: '1200', totalNtlPos: '8553.75', totalRawUsd: '0' },
+          withdrawable: '0'
+        }),
+        'clearinghouseState:xyz': () => emptyPerp,
+        'allMids': () => ({ ETH: '3500' }),
+        'allMids:xyz': () => ({}),
+        'spotClearinghouseState': () => ({
+          balances: [{ coin: 'USDC', token: 0, total: '3300', hold: '3000', entryNtl: '0' }]
+        }),
+        'portfolio': () => portfolio('2900')
+      });
+
+      const result = await client.getPositions(TEST_WALLET);
+      expect(result.account.accountValue).toBe(2900);
+      // withdrawable 0 + (3300 total - 3000 held)
+      expect(result.account.availableBalance).toBe(300);
+    });
+
+    it('falls back to perp value + free spot USDC when portfolio is unavailable', async () => {
+      mockInfo({
+        'clearinghouseState': () => ({
+          assetPositions: [],
+          marginSummary: { accountValue: '2600', totalMarginUsed: '0', totalNtlPos: '0', totalRawUsd: '0' },
+          withdrawable: '0'
+        }),
+        'clearinghouseState:xyz': () => emptyPerp,
+        'allMids': () => ({}),
+        'allMids:xyz': () => ({}),
+        'spotClearinghouseState': () => ({
+          balances: [{ coin: 'USDC', token: 0, total: '3300', hold: '3000', entryNtl: '0' }]
+        }),
+        'portfolio': () => new Error('portfolio down')
+      });
+
+      const result = await client.getPositions(TEST_WALLET);
+      // held USDC is already inside the perp account value — count it once
+      expect(result.account.accountValue).toBe(2900);
+      expect(result.account.availableBalance).toBe(300);
+    });
+
+    it('falls back to perp-only values when spot and portfolio both fail', async () => {
+      mockInfo({
+        'clearinghouseState': () => ({
           assetPositions: [],
           marginSummary: { accountValue: '10000', totalMarginUsed: '0', totalNtlPos: '0', totalRawUsd: '0' },
           withdrawable: '10000'
-        }))
-        .mockResolvedValueOnce(jsonResponse({
-          assetPositions: [],
-          marginSummary: { accountValue: '0', totalMarginUsed: '0', totalNtlPos: '0', totalRawUsd: '0' },
-          withdrawable: '0'
-        }))
-        .mockResolvedValueOnce(jsonResponse({}))
-        .mockResolvedValueOnce(jsonResponse({}))
-        .mockRejectedValueOnce(new Error('spot down'))
-        .mockRejectedValueOnce(new Error('spot down'));
+        }),
+        'clearinghouseState:xyz': () => emptyPerp,
+        'allMids': () => ({}),
+        'allMids:xyz': () => ({}),
+        'spotClearinghouseState': () => new Error('spot down'),
+        'portfolio': () => new Error('portfolio down')
+      });
 
       const result = await client.getPositions(TEST_WALLET);
       expect(result.account.accountValue).toBe(10000);

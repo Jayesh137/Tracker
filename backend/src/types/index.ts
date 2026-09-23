@@ -83,14 +83,11 @@ export interface HyperliquidSpotState {
   balances: HyperliquidSpotBalance[];
 }
 
-export interface HyperliquidSpotMeta {
-  tokens: Array<{ name: string; index: number }>;
-  universe: Array<{ name: string; tokens: [number, number]; index: number }>;
-}
-
-export interface HyperliquidSpotAssetCtx {
-  midPx?: string | null;
-}
+/** `portfolio` info response: [period, history] pairs; values are strings. */
+export type HyperliquidPortfolio = Array<[
+  string,
+  { accountValueHistory: Array<[number, string]>; pnlHistory: Array<[number, string]>; vlm: string }
+]>;
 
 // App types
 export interface AccountSummary {
