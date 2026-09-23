@@ -2,7 +2,6 @@ import { writable } from 'svelte/store';
 import { getApiToken } from '../api/client';
 import { ingestLiveTrade } from './trades';
 import { loadPositions } from './positions';
-import { loadWalletInsights } from './walletInsights';
 import type { Trade } from '../types';
 
 export const streamConnected = writable(false);
@@ -64,7 +63,6 @@ export function connectStream(address: string) {
       const data = JSON.parse((event as MessageEvent).data) as { wallet: string };
       if (data.wallet?.toLowerCase() === currentAddress) {
         loadPositions(currentAddress).catch(() => {});
-        loadWalletInsights(currentAddress).catch(() => {});
       }
     } catch {}
   });

@@ -6,7 +6,6 @@
   import PositionCard from './lib/components/PositionCard.svelte';
   import PositionCardSkeleton from './lib/components/PositionCardSkeleton.svelte';
   import FillsList from './lib/components/FillsList.svelte';
-  import WalletInsights from './lib/components/WalletInsights.svelte';
   import PositionChanges from './lib/components/PositionChanges.svelte';
   import type AddWalletType from './lib/components/AddWallet.svelte';
   import type SettingsDrawerType from './lib/components/SettingsDrawer.svelte';
@@ -49,13 +48,6 @@
     tradesIncomplete,
     tradesError
   } from './lib/stores/trades';
-  import {
-    walletInsights,
-    walletInsightsLoading,
-    walletInsightsError,
-    loadWalletInsights,
-    resetWalletInsights
-  } from './lib/stores/walletInsights';
   import { connectStream, disconnectStream } from './lib/stores/liveStream';
   import { compactMode } from './lib/stores/preferences';
 
@@ -92,7 +84,6 @@
       if (document.visibilityState === 'visible' && $selectedWallet) {
         loadPositions($selectedWallet.address);
         loadTrades($selectedWallet.address);
-        loadWalletInsights($selectedWallet.address);
         connectStream($selectedWallet.address);
       } else if (document.visibilityState === 'hidden') {
         disconnectStream();
@@ -110,10 +101,8 @@
   $: if ($selectedWallet && $selectedWallet.address !== loadedWalletAddress) {
     loadedWalletAddress = $selectedWallet.address;
     resetTradesState();
-    resetWalletInsights();
     loadPositions($selectedWallet.address);
     loadTrades($selectedWallet.address);
-    loadWalletInsights($selectedWallet.address);
     connectStream($selectedWallet.address);
   }
 
@@ -122,8 +111,7 @@
     isRefreshing = true;
     await Promise.all([
       loadPositions($selectedWallet.address),
-      loadTrades($selectedWallet.address),
-      loadWalletInsights($selectedWallet.address)
+      loadTrades($selectedWallet.address)
     ]);
     isRefreshing = false;
   }
@@ -287,12 +275,6 @@
             {/each}
           </div>
         {/if}
-
-        <WalletInsights
-          insights={$walletInsights}
-          loading={$walletInsightsLoading}
-          error={$walletInsightsError}
-        />
 
       {:else}
         <FillsList

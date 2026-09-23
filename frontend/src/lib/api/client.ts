@@ -1,4 +1,4 @@
-import type { HealthResponse, PositionsResponse, Wallet, TradesResponse, WalletInsightsResponse } from '../types';
+import type { HealthResponse, PositionsResponse, Wallet, TradesResponse } from '../types';
 
 const API_BASE = '/api';
 const TOKEN_KEY = 'hl-tracker-api-token';
@@ -71,9 +71,6 @@ export const api = {
     if (qs) url += `?${qs}`;
     return fetchJson<TradesResponse>(url);
   },
-
-  getWalletInsights: (address: string) =>
-    fetchJson<WalletInsightsResponse>(`/wallet/${address}/insights`),
 
   // Push notifications
   getVapidPublicKey: () =>

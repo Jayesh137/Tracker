@@ -15,7 +15,7 @@
 /*
  * Two token sets share :root.
  *  - App tokens (--bg-*, --text-*, --brand, --green…) style the hand-built
- *    trading surfaces: position cards, fills, insights.
+ *    trading surfaces: position cards and fills.
  *  - shadcn tokens (--background, --primary, --muted…) style the chrome
  *    built from $lib/components/ui.
  * Both sit on the same OLED palette so the two never look like different apps.
