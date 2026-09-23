@@ -45,7 +45,6 @@
     loadMoreTrades,
     resetTradesState,
     tradesHasMore,
-    tradesIncomplete,
     tradesError
   } from './lib/stores/trades';
   import { connectStream, disconnectStream } from './lib/stores/liveStream';
@@ -283,7 +282,6 @@
           backfilling={$tradesBackfilling}
           loadingMore={$tradesLoadingMore}
           hasMore={$tradesHasMore}
-          incomplete={$tradesIncomplete}
           error={$tradesError}
           onLoadMore={loadMoreTrades}
         />

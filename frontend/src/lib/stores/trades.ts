@@ -25,7 +25,6 @@ export const tradesLoading = writable(false);
 export const tradesBackfilling = writable(false);
 export const tradesLoadingMore = writable(false);
 export const tradesHasMore = writable(false);
-export const tradesIncomplete = writable(false);
 export const tradesError = writable<string | null>(null);
 
 let lastKnownTradeId: string | null = null;
@@ -117,15 +116,12 @@ export async function loadTrades(address: string) {
         : Date.now();
       oldestFetched = Math.min(oldestFetched ?? earliestKnown, earliestKnown);
       tradesHasMore.set(result.hasMore);
-      tradesIncomplete.set(result.incomplete);
       isFirstLoad = false;
       void writeCache(address);
       void backfillHistory(thisGeneration);
     } else if (added > 0) {
       void writeCache(address);
     }
-
-    if (result.incomplete) tradesIncomplete.set(true);
   } catch (e: any) {
     if (thisGeneration !== loadGeneration) return;
     if (get(trades).length === 0) {
@@ -169,21 +165,14 @@ async function backfillHistory(generation: number) {
       if (generation !== loadGeneration) return;
 
       let advancedTo: number = oldestFetched;
-      let anyIncomplete = false;
       for (let i = 0; i < results.length; i++) {
         const r = results[i];
         const w = windows[i];
         if (r.status === 'fulfilled') {
           mergeAndSet(r.value.trades);
-          if (r.value.incomplete) anyIncomplete = true;
           advancedTo = Math.min(advancedTo, w.start);
-        } else {
-          // Stop trying for this batch but keep partial progress
-          anyIncomplete = true;
         }
       }
-
-      if (anyIncomplete) tradesIncomplete.set(true);
 
       // No progress made → bail out
       if (advancedTo >= oldestFetched) break;
@@ -274,7 +263,6 @@ export function resetTradesState() {
   oldestFetched = null;
   trades.set([]);
   tradesHasMore.set(false);
-  tradesIncomplete.set(false);
   tradesError.set(null);
   tradesBackfilling.set(false);
   tradesLoadingMore.set(false);

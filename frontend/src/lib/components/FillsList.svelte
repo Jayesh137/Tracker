@@ -17,7 +17,6 @@
   export let backfilling: boolean = false;
   export let loadingMore: boolean = false;
   export let hasMore: boolean = false;
-  export let incomplete: boolean = false;
   export let error: string | null = null;
   export let onLoadMore: (() => void) | null = null;
 
@@ -148,12 +147,6 @@
 </script>
 
 <div class="fills-list">
-  {#if incomplete}
-    <div class="warning-banner">
-      Some fills may be missing - Hyperliquid returned an error for part of the range
-    </div>
-  {/if}
-
   {#if error && fills.length === 0 && !loading}
     <Empty.Root class="py-12">
       <Empty.Header>
@@ -233,19 +226,19 @@
     {#if hiddenDayCount > 0}
       <div class="load-more">
         <Button variant="outline" class="w-full text-muted-foreground" onclick={() => visibleDays += DAYS_INCREMENT}>
-          Show earlier days <span class="text-subtle tabular-nums">· {hiddenDayCount} more</span>
+          Show earlier days <span class="text-subtle tabular-nums">Â· {hiddenDayCount} more</span>
         </Button>
       </div>
     {:else if backfilling}
       <div class="loading-history">
         <LoaderIcon class="size-3.5 animate-spin" />
-        <span>Loading older history…</span>
+        <span>Loading older historyâ€¦</span>
       </div>
     {:else if hasMore}
       <div class="load-more">
         <Button variant="outline" class="w-full text-muted-foreground" onclick={() => onLoadMore?.()} disabled={loadingMore}>
           {#if loadingMore}
-            <LoaderIcon class="animate-spin" /> Loading…
+            <LoaderIcon class="animate-spin" /> Loadingâ€¦
           {:else}
             Load older fills
           {/if}
@@ -276,16 +269,6 @@
 
 
 
-  .warning-banner {
-    background: rgba(245, 158, 11, 0.1);
-    border: 1px solid rgba(245, 158, 11, 0.3);
-    color: var(--amber);
-    font-size: 0.75rem;
-    padding: 0.5rem 0.75rem;
-    border-radius: var(--radius-md);
-    margin-bottom: 0.75rem;
-    text-align: center;
-  }
 
   .day-section {
     margin-bottom: 0.5rem;
