@@ -1,6 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { api } from '../api/client';
 import { toast } from './toast';
+import { summarizeChanges } from '../utils/positionChanges';
 import type { Position, AccountSummary } from '../types';
 
 export const positions = writable<Position[]>([]);
@@ -14,46 +15,6 @@ let consecutiveFailures = 0;
 let previousByAddress = new Map<string, Position[]>();
 let currentAddress: string | null = null;
 let generation = 0;
-
-function notional(position: Position): number {
-  return position.size * position.currentPrice;
-}
-
-function summarizeChanges(previous: Position[], next: Position[]): string[] {
-  const changes: string[] = [];
-  const prevMap = new Map(previous.map(p => [p.coin, p]));
-  const nextMap = new Map(next.map(p => [p.coin, p]));
-
-  for (const current of next) {
-    const before = prevMap.get(current.coin);
-    if (!before) {
-      changes.push(`${current.coin} ${current.side} opened`);
-      continue;
-    }
-
-    if (before.side !== current.side) {
-      changes.push(`${current.coin} flipped ${before.side} to ${current.side}`);
-      continue;
-    }
-
-    const beforeValue = notional(before);
-    const currentValue = notional(current);
-    if (beforeValue <= 0) continue;
-
-    const deltaPct = ((currentValue - beforeValue) / beforeValue) * 100;
-    if (Math.abs(deltaPct) >= 10) {
-      changes.push(`${current.coin} ${current.side} ${deltaPct > 0 ? 'increased' : 'reduced'} ${Math.abs(deltaPct).toFixed(0)}%`);
-    }
-  }
-
-  for (const before of previous) {
-    if (!nextMap.has(before.coin)) {
-      changes.push(`${before.coin} ${before.side} closed`);
-    }
-  }
-
-  return changes.slice(0, 4);
-}
 
 export async function loadPositions(address: string) {
   const normalized = address.toLowerCase();
