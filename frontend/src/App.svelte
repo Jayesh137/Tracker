@@ -120,21 +120,27 @@
   let pullDistance = 0;
   const PULL_THRESHOLD = 64;
 
+  // The document scrolls, not .content — its own scrollTop is always 0, so
+  // checking it made every upward scroll look like a pull and blocked it.
+  function atPageTop(): boolean {
+    return (document.scrollingElement?.scrollTop ?? window.scrollY) <= 0;
+  }
+
   function pullToRefresh(node: HTMLElement) {
     let startY = 0;
 
     function onTouchStart(e: TouchEvent) {
-      if (node.scrollTop === 0) startY = e.touches[0].clientY;
+      startY = atPageTop() ? e.touches[0].clientY : 0;
     }
 
     function onTouchMove(e: TouchEvent) {
       if (!startY) return;
       const dy = e.touches[0].clientY - startY;
-      if (dy > 0 && node.scrollTop === 0) {
+      if (dy > 0 && atPageTop()) {
         e.preventDefault();
         isPulling = true;
         pullDistance = Math.min(dy * 0.52, PULL_THRESHOLD * 1.25);
-      } else if (dy < 0 || node.scrollTop > 0) {
+      } else if (dy < 0 || !atPageTop()) {
         startY = 0;
         isPulling = false;
         pullDistance = 0;
