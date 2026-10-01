@@ -13,7 +13,9 @@
       `${action} ${fill.coin}`,
       `Notional: ${formatFillValue(fill.size, fill.price)}`,
       `Size: ${fill.size}`,
-      `Price: ${formatPrice(fill.price)}`,
+      entryPrice != null ? `Entry: ${formatPx(entryPrice)}` : '',
+      exitPrice != null ? `Exit: ${formatPx(exitPrice)}` : '',
+      entryPrice == null && exitPrice == null ? `Price: ${formatPx(fill.price)}` : '',
       fill.closedPnl != null && fill.closedPnl !== 0
         ? `PnL: ${fill.closedPnl > 0 ? '+' : ''}$${fill.closedPnl.toFixed(2)}`
         : '',
@@ -30,6 +32,20 @@
   $: isProfit = (fill.closedPnl ?? 0) > 0;
   $: isLoss = (fill.closedPnl ?? 0) < 0;
   $: hasPnl = fill.closedPnl !== null && fill.closedPnl !== 0;
+
+  // A close fill's price is the exit. Hyperliquid's closedPnl (fees excluded) is
+  // (exit - entry) * size for longs and (entry - exit) * size for shorts, so the
+  // entry it closed against falls out of it. Flips ("Long > Short") are skipped:
+  // their size covers both legs, so the maths doesn't hold.
+  $: entryPrice = isOpen
+    ? fill.price
+    : isClose && fill.closedPnl != null && fill.size > 0
+      ? fill.price + (isShortPosition ? 1 : -1) * (fill.closedPnl / fill.size)
+      : null;
+  $: exitPrice = isClose ? fill.price : null;
+  $: movePct = entryPrice && exitPrice
+    ? ((exitPrice - entryPrice) / entryPrice) * 100 * (isShortPosition ? -1 : 1)
+    : null;
 
   // Display text: "Open Long", "Close Short", or fallback to BUY/SELL
   $: actionText = fill.direction || (fill.side === 'buy' ? 'BUY' : 'SELL');
@@ -48,10 +64,19 @@
     return '$' + price.toFixed(4);
   }
 
+  // Trade prices keep their precision: $2,687.1 must not round to $2,687
+  function formatPx(price: number): string {
+    if (price < 1) return '$' + price.toPrecision(5);
+    return '$' + price.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: price >= 1000 ? 2 : 4
+    });
+  }
+
   function formatPnl(pnl: number | null): string {
     if (pnl === null || pnl === 0) return '';
-    const prefix = pnl > 0 ? '+' : '';
-    return prefix + formatPrice(pnl);
+    const prefix = pnl > 0 ? '+' : '-';
+    return prefix + formatPrice(Math.abs(pnl));
   }
 
   function formatFillValue(size: number, price: number): string {
@@ -92,10 +117,32 @@
         <span class="label">Size</span>
         <span class="value">{fill.size}</span>
       </div>
-      <div class="detail-row">
-        <span class="label">Price</span>
-        <span class="value">{formatPrice(fill.price)}</span>
-      </div>
+      {#if entryPrice != null || exitPrice != null}
+        <div class="prices">
+          <div class="price-cell">
+            <span class="label">Entry</span>
+            <span class="price">{entryPrice != null ? formatPx(entryPrice) : '—'}</span>
+          </div>
+          <span class="price-arrow" aria-hidden="true">→</span>
+          <div class="price-cell end">
+            <span class="label">Exit</span>
+            <span class="price">{exitPrice != null ? formatPx(exitPrice) : '—'}</span>
+          </div>
+        </div>
+        {#if movePct != null}
+          <div class="detail-row">
+            <span class="label">Move</span>
+            <span class="value" class:profit={movePct > 0} class:loss={movePct < 0}>
+              {movePct > 0 ? '+' : ''}{movePct.toFixed(2)}%
+            </span>
+          </div>
+        {/if}
+      {:else}
+        <div class="detail-row">
+          <span class="label">Price</span>
+          <span class="value">{formatPx(fill.price)}</span>
+        </div>
+      {/if}
       <div class="detail-row">
         <span class="label">Fee</span>
         <span class="value fee">-${fill.fee.toFixed(2)}</span>
@@ -183,6 +230,40 @@
     border-top: 1px solid var(--border);
     margin-top: 0;
     padding-top: 0.75rem;
+  }
+
+  .prices {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 0.75rem;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .price-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    flex: 1;
+    min-width: 0;
+    font-size: 0.75rem;
+  }
+
+  .price-cell.end {
+    text-align: right;
+  }
+
+  .price {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .price-arrow {
+    color: var(--text-tertiary);
   }
 
   .detail-row {
