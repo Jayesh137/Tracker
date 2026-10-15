@@ -291,7 +291,7 @@
           <div class="positions-grid">
             {#each filteredPositions as position, i (position.coin)}
               <div style="animation-delay: {Math.min(i, 6) * 40}ms" class="position-item">
-                <PositionCard {position} />
+                <PositionCard {position} accountValue={$accountSummary?.accountValue ?? null} />
               </div>
             {/each}
           </div>

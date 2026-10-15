@@ -2,10 +2,14 @@
   import type { Position } from '../types';
 
   export let position: Position;
+  export let accountValue: number | null = null;
 
   $: isProfit = position.unrealizedPnl >= 0;
   $: isLong = position.side === 'long';
   $: sizeUsd = position.size * position.currentPrice;
+  // Size as a share of the trader's account: the ratio to copy at your own
+  // account size (165% = 1.65x the account's value in this position)
+  $: accountShare = accountValue && accountValue > 0 ? (sizeUsd / accountValue) * 100 : null;
   $: liqDistance = position.liquidationPrice
     ? Math.abs((position.currentPrice - position.liquidationPrice) / position.currentPrice) * 100
     : null;
@@ -29,6 +33,11 @@
     return formatPrice(num);
   }
 
+  function formatShare(pct: number): string {
+    if (pct < 0.1) return '<0.1%';
+    return (pct < 10 ? pct.toFixed(1) : Math.round(pct).toLocaleString('en-US')) + '%';
+  }
+
   function formatPnl(num: number): string {
     return '$' + Math.abs(num).toLocaleString('en-US', { maximumFractionDigits: 0 });
   }
@@ -47,7 +56,9 @@
     </div>
     <div class="size-block">
       <span class="size-usd">{formatCompact(sizeUsd)}</span>
-      <span class="size-coin">{formatNumber(position.size, 4)} {position.coin}</span>
+      <span class="size-coin">
+        {formatNumber(position.size, 4)} {position.coin}{#if accountShare !== null}<span class="share">{` · ${formatShare(accountShare)} of acct`}</span>{/if}
+      </span>
     </div>
   </div>
 
@@ -199,6 +210,10 @@
     font-size: 0.75rem;
     color: var(--text-tertiary);
     font-variant-numeric: tabular-nums;
+  }
+
+  .share {
+    white-space: nowrap;
   }
 
   .price-row {
