@@ -3,6 +3,12 @@ import type { HyperliquidFill } from '../types/index.js';
 
 const WS_URL = 'wss://api.hyperliquid.xyz/ws';
 
+// Same aggregation as the REST fill requests (see client.ts), so live and
+// catch-up fills share ids. Unsubscribe must repeat the exact subscription.
+function fillsSubscription(user: string) {
+  return { type: 'userFills', user, aggregateByTime: true };
+}
+
 type FillCallback = (fill: HyperliquidFill, wallet: string) => void;
 type WalletEventCallback = (event: unknown, wallet: string) => void;
 
@@ -117,7 +123,7 @@ export class HyperliquidWebSocket {
     console.log(`[WS] Subscribing to ${address}`);
     this.send({
       method: 'subscribe',
-      subscription: { type: 'userFills', user: address }
+      subscription: fillsSubscription(address)
     });
     this.send({
       method: 'subscribe',
@@ -133,7 +139,7 @@ export class HyperliquidWebSocket {
     console.log(`[WS] Unsubscribing from ${address}`);
     this.send({
       method: 'unsubscribe',
-      subscription: { type: 'userFills', user: address }
+      subscription: fillsSubscription(address)
     });
     this.send({
       method: 'unsubscribe',

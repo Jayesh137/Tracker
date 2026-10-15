@@ -299,6 +299,7 @@ describe('HyperliquidClient', () => {
       const types = fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).type);
       // Fills endpoints ignore `dex`: one call already covers every perp DEX
       expect(types).toEqual(['userFills']);
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).aggregateByTime).toBe(true);
       expect(result.hasMore).toBe(true);
     });
 
@@ -310,6 +311,7 @@ describe('HyperliquidClient', () => {
       const bodies = fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
       expect(bodies.map(b => b.type)).toEqual(['userFillsByTime']);
       expect(bodies[0].dex).toBeUndefined();
+      expect(bodies[0].aggregateByTime).toBe(true);
     });
 
     it('marks the result incomplete when the fills request fails', async () => {

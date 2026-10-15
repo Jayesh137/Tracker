@@ -31,4 +31,16 @@ describe('HyperliquidWebSocket message handling', () => {
     expect(callback).toHaveBeenCalledTimes(1);
     expect(callback).toHaveBeenCalledWith(fill, W);
   });
+
+  it('subscribes and unsubscribes to the same aggregated fills feed', () => {
+    const ws = new HyperliquidWebSocket();
+    const sent: any[] = [];
+    (ws as any).ws = { readyState: 1, send: (m: string) => sent.push(JSON.parse(m)) };
+    ws.subscribeToWallet(W, vi.fn());
+    ws.unsubscribeFromWallet(W);
+    const fills = sent.filter(m => m.subscription.type === 'userFills');
+    expect(fills.map(m => m.method)).toEqual(['subscribe', 'unsubscribe']);
+    expect(fills[0].subscription).toEqual({ type: 'userFills', user: W, aggregateByTime: true });
+    expect(fills[1].subscription).toEqual(fills[0].subscription);
+  });
 });

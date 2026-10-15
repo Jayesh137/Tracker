@@ -314,7 +314,12 @@ export class HyperliquidClient {
   }
 
   private async fetchRecentFills(address: string): Promise<HyperliquidFill[]> {
-    const body = { type: 'userFills', user: address };
+    // aggregateByTime merges the partial fills of one taker order into one fill
+    // (VWAP price; size, PnL and fee summed; startPosition from before the
+    // order). A market order sweeping the book is one fill instead of hundreds,
+    // so a 2000-fill page reaches far further back and costs far less weight
+    // (fill requests weigh more per 20 fills returned).
+    const body = { type: 'userFills', user: address, aggregateByTime: true };
 
     const response = await this.fetchWithTimeout(`${API_URL}/info`, {
       method: 'POST',
@@ -343,7 +348,8 @@ export class HyperliquidClient {
         type: 'userFillsByTime',
         user: address,
         startTime: currentStart,
-        endTime
+        endTime,
+        aggregateByTime: true
       };
 
       const response = await this.fetchWithTimeout(`${API_URL}/info`, {

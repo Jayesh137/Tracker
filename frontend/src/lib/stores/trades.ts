@@ -5,7 +5,9 @@ import { soundEnabled, playAlertSound } from '../utils/sound';
 import type { Trade } from '../types';
 
 const CACHE_KEY = (address: string) => `hl-trades-${address.toLowerCase()}`;
-const CACHE_VERSION = 1;
+// v2: the backend serves aggregated fills (one per taker order); v1 caches
+// hold the raw partial fills and would double-count if merged with them.
+const CACHE_VERSION = 2;
 const MAX_CACHED_FILLS = 50000;
 // The backend serves at most 2 years (and Hyperliquid only keeps a wallet's
 // ~10k most recent fills), so history is fetched as ONE request the backend
