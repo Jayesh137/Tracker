@@ -6,9 +6,10 @@ A PWA that tracks Hyperliquid DEX wallets in real-time and sends push notificati
 
 - Real-time trade alerts via WebSocket
 - Push notifications (work when the app is closed; deduplicated across restarts/reconnects)
+- One alert per trade, not per fill: partial fills and split orders are grouped, and the alert names the wallet, dollar size, average price, whether the position was opened/added to/reduced/closed/flipped, and realised PnL (e.g. `🟢 Loracle opened LONG ETH — $1.2M @ $3,003`)
+- Tapping an alert opens the app on that wallet
 - Catch-up notifications for fills missed while the server slept
 - Live positions and fills history (recent fills first; older history, up to 2 years / Hyperliquid's latest 10k fills, loads when the Fills tab is open; cached on-device)
-- Open order, TWAP, and funding insight signals
 - Track up to 10 wallets
 - Static API token protecting mutating endpoints
 
@@ -79,7 +80,7 @@ WebSocket is down and trades are only recovered (and notified) when the service 
 Set up a free external pinger — e.g. [UptimeRobot](https://uptimerobot.com) or
 [cron-job.org](https://cron-job.org) — hitting `https://<your-app>/api/health` every
 5–10 minutes. Missed fills during any remaining downtime are caught up automatically
-on reconnect (up to 10 individual notifications plus a summary).
+on reconnect (one alert per missed trade, or a single summary if there were more than 6).
 
 ### Verifying push works
 

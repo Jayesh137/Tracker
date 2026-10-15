@@ -339,27 +339,23 @@ interface Store {
                     └─────────────────┘
 ```
 
-**Notification Message Format:**
+**Trade alerts** (`notifications/trade-alerts.ts`, `notifications/formatter.ts`):
 
-```typescript
-// notifications/formatter.ts
+Fills are requested with `aggregateByTime: true`, so a taker order's partial
+fills already arrive merged. `TradeAlertBatcher` then groups a wallet's fills
+per coin + direction and sends one push once the burst has been quiet for 5s
+(never holding longer than 30s). `formatTradeAlert` reads the position before
+(`startPosition`) and after the trade to choose opened / added to / reduced /
+closed / flipped, and flags liquidations:
 
-function formatTradeNotification(fill: Fill): string {
-  const emoji = fill.side === 'B' ? '🟢' : '🔴';
-  const action = fill.dir === 'Open' ? 'opened' : 'closed';
-  const side = fill.side === 'B' ? 'LONG' : 'SHORT';
-  const addr = shortenAddress(fill.user);
-
-  let msg = `${emoji} ${addr} ${action} ${side} ${fill.sz} ${fill.coin} @ $${fill.px}`;
-
-  if (fill.closedPnl && fill.closedPnl !== '0') {
-    const pnl = parseFloat(fill.closedPnl);
-    msg += ` ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)} PnL`;
-  }
-
-  return msg;
-}
 ```
+🟢 Loracle opened LONG ETH          $1.2M @ $3,003
+🔴 Flood added to SHORT xyz:DELL    $23K @ $567.25 · now $283.6K
+🟢 Ezekiel reduced LONG ETH         $3K @ $3,000 · 25% of position · -$42 PnL
+```
+
+Pushes go out with `Urgency: high` and a 12h TTL, and carry `url:
+/?wallet=0x…`; the service worker opens/switches the app to that wallet.
 
 ---
 
