@@ -108,7 +108,9 @@ export async function loadWallets() {
   isLoading.set(true);
   error.set(null);
 
-  if (!requestedAddress) requestedAddress = await readSelectedAddress();
+  // A wallet requested meanwhile (alert link) beats the remembered one
+  const remembered = await readSelectedAddress();
+  requestedAddress ??= remembered;
 
   // Instant paint from cache while the server responds
   const cached = sortWallets(await readCachedWallets());

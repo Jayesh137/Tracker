@@ -82,7 +82,7 @@ async function main() {
   };
 
   const walletLabel = (address: string) =>
-    storage.getWallets().find(w => w.address === address.toLowerCase())?.name.trim()
+    storage.getWallets().find(w => w.address === address.toLowerCase())?.name?.trim()
       || shortenAddress(address);
   // Tapping an alert opens the app on that wallet
   const walletUrl = (address: string) => `/?wallet=${address.toLowerCase()}`;
