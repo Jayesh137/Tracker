@@ -188,11 +188,18 @@ export async function loadMoreTrades() {
   }
 }
 
+// One beep per trade, not per fill of it
+const SOUND_GAP_MS = 5_000;
+let lastSoundAt = 0;
+
 // Called by SSE when a new fill arrives in real-time
 export function ingestLiveTrade(trade: Trade): void {
   const { added } = mergeAndSet([trade]);
   if (added > 0) {
-    if (get(soundEnabled)) playAlertSound();
+    if (get(soundEnabled) && Date.now() - lastSoundAt > SOUND_GAP_MS) {
+      lastSoundAt = Date.now();
+      playAlertSound();
+    }
     if (currentAddress) void writeCache(currentAddress);
     lastKnownTradeId = get(trades)[0]?.id ?? null;
   }

@@ -10,6 +10,20 @@ let eventSource: EventSource | null = null;
 let currentAddress: string | null = null;
 let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempts = 0;
+let positionsRefresh: ReturnType<typeof setTimeout> | null = null;
+
+// A trade arrives as a burst of fills and events. Refresh positions once per
+// burst window, not per message: each refresh costs ~30 of Hyperliquid's
+// shared 1200/min weight budget, and per-fill refreshes could exhaust it.
+const POSITIONS_REFRESH_DELAY_MS = 3_000;
+
+function refreshPositionsSoon() {
+  if (positionsRefresh) return;
+  positionsRefresh = setTimeout(() => {
+    positionsRefresh = null;
+    if (currentAddress) loadPositions(currentAddress).catch(() => {});
+  }, POSITIONS_REFRESH_DELAY_MS);
+}
 
 function clearReconnect() {
   if (reconnectTimeout) {
@@ -52,8 +66,8 @@ export function connectStream(address: string) {
       // Only ingest if it matches the currently selected wallet
       if (data.wallet?.toLowerCase() === currentAddress) {
         ingestLiveTrade(data.trade);
-        // Position sizes change on fills — refresh in background
-        loadPositions(currentAddress).catch(() => {});
+        // Position sizes change on fills
+        refreshPositionsSoon();
       }
     } catch {}
   });
@@ -62,7 +76,7 @@ export function connectStream(address: string) {
     try {
       const data = JSON.parse((event as MessageEvent).data) as { wallet: string };
       if (data.wallet?.toLowerCase() === currentAddress) {
-        loadPositions(currentAddress).catch(() => {});
+        refreshPositionsSoon();
       }
     } catch {}
   });
@@ -77,6 +91,10 @@ export function connectStream(address: string) {
 
 export function disconnectStream() {
   clearReconnect();
+  if (positionsRefresh) {
+    clearTimeout(positionsRefresh);
+    positionsRefresh = null;
+  }
   reconnectAttempts = 0;
   streamConnected.set(false);
   if (eventSource) {
