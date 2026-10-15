@@ -1,5 +1,5 @@
 import { writable, derived, get } from 'svelte/store';
-import { get as idbGet, set as idbSet, del as idbDel } from 'idb-keyval';
+import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { api } from '../api/client';
 import { pinnedWalletSet, togglePinnedWallet as togglePinnedPreference } from './preferences';
 import type { Wallet } from '../types';
@@ -27,15 +27,19 @@ async function readCachedWallets(): Promise<Wallet[]> {
   return [];
 }
 
-async function saveSelectedWallet(wallet: Wallet | null): Promise<void> {
+async function saveSelectedWallet(wallet: Wallet): Promise<void> {
   try {
-    if (wallet) {
-      await idbSet(SELECTED_IDB_KEY, wallet.address);
-    } else {
-      await idbDel(SELECTED_IDB_KEY);
-    }
+    await idbSet(SELECTED_IDB_KEY, wallet.address);
   } catch (e) {
     console.warn('[Wallets] Failed to save selected wallet:', e);
+  }
+}
+
+async function readSelectedAddress(): Promise<string | null> {
+  try {
+    return (await idbGet<string>(SELECTED_IDB_KEY)) ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -75,7 +79,25 @@ function setWallets(list: Wallet[]): Wallet[] {
   return sorted;
 }
 
+// Wallet to show once the list contains it: the one a tapped alert is about,
+// else the one viewed last time
+let requestedAddress: string | null = null;
+
+/** Show this wallet now, or as soon as the wallet list has loaded. */
+export function openWallet(address: string): void {
+  requestedAddress = address.toLowerCase();
+  ensureSelection(get(wallets));
+}
+
 function ensureSelection(list: Wallet[]): void {
+  const requested = requestedAddress
+    ? list.find(w => w.address.toLowerCase() === requestedAddress)
+    : undefined;
+  if (requested) {
+    requestedAddress = null;
+    selectedWallet.set(requested);
+    return;
+  }
   selectedWallet.update(current => {
     if (current && list.some(w => w.address === current.address)) return current;
     return list[0] ?? null;
@@ -85,6 +107,8 @@ function ensureSelection(list: Wallet[]): void {
 export async function loadWallets() {
   isLoading.set(true);
   error.set(null);
+
+  if (!requestedAddress) requestedAddress = await readSelectedAddress();
 
   // Instant paint from cache while the server responds
   const cached = sortWallets(await readCachedWallets());
@@ -96,6 +120,7 @@ export async function loadWallets() {
   try {
     const remote = setWallets(await api.getWallets());
     ensureSelection(remote);
+    requestedAddress = null; // not tracked any more
   } catch (e: any) {
     // Offline / server asleep: keep showing the cache
     if (cached.length === 0) {
@@ -169,7 +194,8 @@ export async function togglePinnedWallet(address: string) {
   setWallets(get(wallets));
 }
 
-// Persist selected wallet on change
+// Remember the selected wallet for next launch. Skips the store's initial
+// null, which used to delete the saved choice before it could be read.
 selectedWallet.subscribe(wallet => {
-  saveSelectedWallet(wallet);
+  if (wallet) void saveSelectedWallet(wallet);
 });

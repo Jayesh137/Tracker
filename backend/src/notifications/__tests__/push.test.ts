@@ -34,6 +34,12 @@ describe('push expiry semantics', () => {
     expect(mockSend.mock.calls[0][2]).toEqual({ TTL: 43_200, urgency: 'high' });
   });
 
+  it('carries the link the notification opens', async () => {
+    mockSend.mockResolvedValue({});
+    await sendPushNotification(sub('e1'), 't', 'b', '/?wallet=0xabc');
+    expect(JSON.parse(mockSend.mock.calls[0][1]).url).toBe('/?wallet=0xabc');
+  });
+
   it('returns expired only for 404/410', async () => {
     mockSend.mockRejectedValueOnce({ statusCode: 410, message: 'gone' });
     expect(await sendPushNotification(sub('e1'), 't', 'b')).toBe('expired');

@@ -72,10 +72,10 @@ async function main() {
     fillTracker.initialize(wallet.address, Date.now());
   }
 
-  const pushToAll = async (title: string, body: string) => {
+  const pushToAll = async (title: string, body: string, url?: string) => {
     const subscriptions = storage.getPushSubscriptions();
     if (subscriptions.length === 0) return;
-    const expired = await sendToAllSubscriptions(subscriptions, title, body);
+    const expired = await sendToAllSubscriptions(subscriptions, title, body, url);
     for (const endpoint of expired) {
       await storage.removePushSubscription(endpoint);
     }
@@ -84,11 +84,13 @@ async function main() {
   const walletLabel = (address: string) =>
     storage.getWallets().find(w => w.address === address.toLowerCase())?.name.trim()
       || shortenAddress(address);
+  // Tapping an alert opens the app on that wallet
+  const walletUrl = (address: string) => `/?wallet=${address.toLowerCase()}`;
 
   // One push per trade, not per fill (see TradeAlertBatcher)
   const tradeAlerts = new TradeAlertBatcher(async (wallet, fills) => {
     const { title, body } = formatTradeAlert(fills, walletLabel(wallet));
-    await pushToAll(title, body);
+    await pushToAll(title, body, walletUrl(wallet));
   });
 
   // Stream a single (already-deduped) fill to open apps right away
@@ -131,7 +133,8 @@ async function main() {
       const shown = coins.slice(0, 4).join(', ') + (coins.length > 4 ? ` +${coins.length - 4}` : '');
       await pushToAll(
         `⚪ ${walletLabel(address)} traded while offline`,
-        `${trades.size} trades in ${shown} · open the app for details`
+        `${trades.size} trades in ${shown} · open the app for details`,
+        walletUrl(address)
       );
     } catch (error) {
       console.error(`[CatchUp] Failed for ${address}:`, error);

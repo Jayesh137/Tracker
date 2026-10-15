@@ -20,7 +20,8 @@ export type PushSendResult = 'ok' | 'expired' | 'failed';
 export async function sendPushNotification(
   subscription: StoredSubscription,
   title: string,
-  body: string
+  body: string,
+  url?: string
 ): Promise<PushSendResult> {
   if (!isConfigured) {
     console.error('[Push] Not configured - missing VAPID keys');
@@ -32,7 +33,8 @@ export async function sendPushNotification(
     body,
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
-    timestamp: Date.now()
+    timestamp: Date.now(),
+    url // opened when the notification is tapped (see frontend/src/sw.ts)
   });
 
   try {
@@ -60,13 +62,14 @@ export async function sendPushNotification(
 export async function sendToAllSubscriptions(
   subscriptions: StoredSubscription[],
   title: string,
-  body: string
+  body: string,
+  url?: string
 ): Promise<string[]> {
   const expiredEndpoints: string[] = [];
 
   await Promise.all(
     subscriptions.map(async (sub) => {
-      const result = await sendPushNotification(sub, title, body);
+      const result = await sendPushNotification(sub, title, body, url);
       if (result === 'expired') {
         expiredEndpoints.push(sub.endpoint);
       }

@@ -26,6 +26,7 @@
   import {
     selectedWallet,
     loadWallets,
+    openWallet,
     hasWallets
   } from './lib/stores/wallets';
   import {
@@ -73,7 +74,21 @@
     .sort((a, b) => (b.size * b.currentPrice) - (a.size * a.currentPrice));
 
   onMount(() => {
+    // Opened from a trade alert (app wasn't running): /?wallet=0x…
+    const linkedWallet = new URLSearchParams(location.search).get('wallet');
+    if (linkedWallet) {
+      openWallet(linkedWallet);
+      history.replaceState(null, '', location.pathname);
+    }
     loadWallets();
+
+    // Alert tapped while the app was already open
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'open-wallet' && typeof event.data.address === 'string') {
+        openWallet(event.data.address);
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', handleSwMessage);
 
     refreshInterval = setInterval(() => {
       if ($selectedWallet) loadPositions($selectedWallet.address);
@@ -93,6 +108,7 @@
     return () => {
       clearInterval(refreshInterval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      navigator.serviceWorker?.removeEventListener('message', handleSwMessage);
       disconnectStream();
     };
   });

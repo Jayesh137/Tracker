@@ -31,7 +31,7 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denyl
 // show a notification or Safari revokes the subscription).
 // Payload shape comes from backend/src/notifications/push.ts.
 self.addEventListener('push', (event) => {
-  let payload: { title?: string; body?: string; icon?: string; badge?: string } = {};
+  let payload: { title?: string; body?: string; icon?: string; badge?: string; url?: string } = {};
   try {
     payload = event.data?.json() ?? {};
   } catch {
@@ -41,21 +41,28 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(payload.title || 'Tracker', {
       body: payload.body || '',
       icon: payload.icon || '/icons/icon-192.png',
-      badge: payload.badge || '/icons/icon-192.png'
+      badge: payload.badge || '/icons/icon-192.png',
+      data: { url: payload.url || '/' }
     })
   );
 });
 
-// Tapping a notification focuses the open PWA or launches it
+// Tapping a trade alert opens the PWA on that alert's wallet: an open app is
+// told to switch wallet (keeps its state), otherwise it launches at the link
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const url = (event.notification.data as { url?: string } | null)?.url || '/';
+  const address = new URL(url, self.location.origin).searchParams.get('wallet');
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of windows) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          if (address) client.postMessage({ type: 'open-wallet', address });
+          return client.focus();
+        }
       }
-      return self.clients.openWindow('/');
+      return self.clients.openWindow(url);
     })()
   );
 });
