@@ -13,6 +13,8 @@ export interface HyperliquidFill {
   crossed: boolean;
   fee: string;
   tid: number;
+  /** Present when the fill was part of a liquidation */
+  liquidation?: { liquidatedUser?: string; markPx: string | number; method: string };
 }
 
 export interface HyperliquidPosition {

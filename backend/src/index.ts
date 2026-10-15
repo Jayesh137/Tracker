@@ -9,8 +9,9 @@ import { RedisStorage } from './storage/redis-store.js';
 import { HyperliquidClient } from './hyperliquid/client.js';
 import { HyperliquidWebSocket } from './hyperliquid/websocket.js';
 import { configurePush, sendToAllSubscriptions } from './notifications/push.js';
-import { formatTradeNotification, shortenAddress } from './notifications/formatter.js';
+import { formatTradeAlert, shortenAddress } from './notifications/formatter.js';
 import { FillTracker } from './notifications/fill-tracker.js';
+import { TradeAlertBatcher } from './notifications/trade-alerts.js';
 import { createRoutes, rateLimit, requireToken } from './routes.js';
 import { broadcastFill, broadcastWalletEvent } from './sse.js';
 import type { HyperliquidFill, IStorage } from './types/index.js';
@@ -19,8 +20,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const PORT = process.env.PORT || 3000;
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
-// Cap individual notifications per catch-up burst; older ones get one summary.
-const MAX_CATCHUP_NOTIFICATIONS = 10;
+// A catch-up spanning more trades than this sends one summary instead
+const MAX_CATCHUP_ALERTS = 6;
 
 function getStorePath(): string {
   if (process.env.STORE_PATH) return process.env.STORE_PATH;
@@ -80,20 +81,29 @@ async function main() {
     }
   };
 
-  // Broadcast + notify a single (already-deduped) fill
-  const notifyFill = async (fill: HyperliquidFill, wallet: string) => {
+  const walletLabel = (address: string) =>
+    storage.getWallets().find(w => w.address === address.toLowerCase())?.name.trim()
+      || shortenAddress(address);
+
+  // One push per trade, not per fill (see TradeAlertBatcher)
+  const tradeAlerts = new TradeAlertBatcher(async (wallet, fills) => {
+    const { title, body } = formatTradeAlert(fills, walletLabel(wallet));
+    await pushToAll(title, body);
+  });
+
+  // Stream a single (already-deduped) fill to open apps right away
+  const recordFill = (fill: HyperliquidFill, wallet: string) => {
     console.log(`[Fill] ${wallet} traded ${fill.sz} ${fill.coin} @ ${fill.px}`);
     // A fill on a builder DEX (e.g. "flx:GOLD") means positions must poll it
     hlClient.noteFillCoin(wallet, fill.coin);
     broadcastFill(fill, wallet, hlClient.transformFill(fill));
-    const { title, body } = formatTradeNotification(fill, wallet);
-    await pushToAll(title, body);
   };
 
   // Handle incoming live fills (trades)
-  const handleFill = async (fill: HyperliquidFill, wallet: string) => {
+  const handleFill = (fill: HyperliquidFill, wallet: string) => {
     if (!fillTracker.accept(wallet, fill)) return;
-    await notifyFill(fill, wallet);
+    recordFill(fill, wallet);
+    tradeAlerts.add(wallet, fill);
   };
 
   // After downtime (Render free-tier sleep, WS drop), fetch fills we missed
@@ -110,17 +120,19 @@ async function main() {
       if (fresh.length === 0) return;
 
       console.log(`[CatchUp] ${address}: ${fresh.length} missed fill(s)`);
-      const toNotify = fresh.slice(-MAX_CATCHUP_NOTIFICATIONS);
-      const skipped = fresh.length - toNotify.length;
-      for (const fill of toNotify) {
-        await notifyFill(fill, address);
+      for (const fill of fresh) recordFill(fill, address);
+
+      const trades = new Set(fresh.map(fill => `${fill.coin}|${fill.dir}`));
+      if (trades.size <= MAX_CATCHUP_ALERTS) {
+        for (const fill of fresh) tradeAlerts.add(address, fill);
+        return;
       }
-      if (skipped > 0) {
-        await pushToAll(
-          `⚪ ${shortenAddress(address)} traded while offline`,
-          `${skipped} earlier fill(s) not shown — open the app for full history`
-        );
-      }
+      const coins = [...new Set(fresh.map(fill => fill.coin))];
+      const shown = coins.slice(0, 4).join(', ') + (coins.length > 4 ? ` +${coins.length - 4}` : '');
+      await pushToAll(
+        `⚪ ${walletLabel(address)} traded while offline`,
+        `${trades.size} trades in ${shown} · open the app for details`
+      );
     } catch (error) {
       console.error(`[CatchUp] Failed for ${address}:`, error);
     }
@@ -230,9 +242,11 @@ async function main() {
   // sleep are recovered by the catch-up pass on reconnect.
 
   // Graceful shutdown
-  process.on('SIGTERM', () => {
+  process.on('SIGTERM', async () => {
     console.log('[Server] SIGTERM received, shutting down gracefully...');
     hlWebSocket.close();
+    // Don't drop trades still waiting in an alert batch (deploys restart us)
+    await tradeAlerts.flushAll();
     server.close(() => {
       console.log('[Server] Closed');
       process.exit(0);

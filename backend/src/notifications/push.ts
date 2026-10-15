@@ -9,6 +9,12 @@ export function configurePush(publicKey: string, privateKey: string, email: stri
   console.log('[Push] Configured with VAPID keys');
 }
 
+// Trade alerts are time-sensitive: 'high' asks the push service to wake the
+// device now rather than batch for battery. A trade alert days old is noise,
+// so an undelivered one (phone off) expires after 12h instead of web-push's
+// 4-week default.
+const PUSH_OPTIONS = { TTL: 12 * 60 * 60, urgency: 'high' as const };
+
 export type PushSendResult = 'ok' | 'expired' | 'failed';
 
 export async function sendPushNotification(
@@ -35,7 +41,8 @@ export async function sendPushNotification(
         endpoint: subscription.endpoint,
         keys: subscription.keys
       },
-      payload
+      payload,
+      PUSH_OPTIONS
     );
     return 'ok';
   } catch (error: any) {
