@@ -2,6 +2,7 @@ import { writable, get } from 'svelte/store';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { api } from '../api/client';
 import { soundEnabled, playAlertSound } from '../utils/sound';
+import { isWalletMuted } from './wallets';
 import type { Trade } from '../types';
 
 const CACHE_KEY = (address: string) => `hl-trades-${address.toLowerCase()}`;
@@ -32,6 +33,11 @@ export const tradesError = writable<string | null>(null);
 let lastKnownTradeId: string | null = null;
 let isFirstLoad = true;
 let currentAddress: string | null = null;
+
+// A muted wallet stays quiet in the open app too
+function beepAllowed(): boolean {
+  return get(soundEnabled) && !(currentAddress && isWalletMuted(currentAddress));
+}
 let oldestFetched: number | null = null; // earliest time we've fetched up to
 let loadGeneration = 0;
 // History backfill is only worth its Hyperliquid rate-limit cost while the
@@ -105,7 +111,7 @@ export async function loadTrades(address: string) {
 
     if (!isFirstLoad && result.trades.length > 0) {
       const newestTradeId = result.trades[0].id;
-      if (lastKnownTradeId && newestTradeId !== lastKnownTradeId && get(soundEnabled)) {
+      if (lastKnownTradeId && newestTradeId !== lastKnownTradeId && beepAllowed()) {
         playAlertSound();
       }
     }
@@ -196,7 +202,7 @@ let lastSoundAt = 0;
 export function ingestLiveTrade(trade: Trade): void {
   const { added } = mergeAndSet([trade]);
   if (added > 0) {
-    if (get(soundEnabled) && Date.now() - lastSoundAt > SOUND_GAP_MS) {
+    if (beepAllowed() && Date.now() - lastSoundAt > SOUND_GAP_MS) {
       lastSoundAt = Date.now();
       playAlertSound();
     }

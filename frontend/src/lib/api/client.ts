@@ -58,6 +58,12 @@ export const api = {
       body: JSON.stringify({ name })
     }),
 
+  muteWallet: (address: string, until: number | null) =>
+    fetchJson<{ success: boolean; mutedUntil: number | null }>(`/wallets/${address}/mute`, {
+      method: 'PUT',
+      body: JSON.stringify({ until })
+    }),
+
   // Wallet data
   getPositions: (address: string) =>
     fetchJson<PositionsResponse>(`/wallet/${address}/positions`),

@@ -14,7 +14,7 @@ import { FillTracker } from './notifications/fill-tracker.js';
 import { TradeAlertBatcher } from './notifications/trade-alerts.js';
 import { createRoutes, rateLimit, requireToken } from './routes.js';
 import { broadcastFill, broadcastWalletEvent } from './sse.js';
-import type { HyperliquidFill, IStorage } from './types/index.js';
+import { isWalletMuted, type HyperliquidFill, type IStorage } from './types/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -81,14 +81,18 @@ async function main() {
     }
   };
 
+  const findWallet = (address: string) =>
+    storage.getWallets().find(w => w.address === address.toLowerCase());
   const walletLabel = (address: string) =>
-    storage.getWallets().find(w => w.address === address.toLowerCase())?.name?.trim()
-      || shortenAddress(address);
+    findWallet(address)?.name?.trim() || shortenAddress(address);
+  // Muted wallets are still tracked and streamed to open apps, just not pushed
+  const isMuted = (address: string) => isWalletMuted(findWallet(address));
   // Tapping an alert opens the app on that wallet
   const walletUrl = (address: string) => `/?wallet=${address.toLowerCase()}`;
 
   // One push per trade, not per fill (see TradeAlertBatcher)
   const tradeAlerts = new TradeAlertBatcher(async (wallet, fills) => {
+    if (isMuted(wallet)) return;
     const { title, body } = formatTradeAlert(fills, walletLabel(wallet));
     await pushToAll(title, body, walletUrl(wallet));
   });
@@ -124,6 +128,7 @@ async function main() {
       console.log(`[CatchUp] ${address}: ${fresh.length} missed fill(s)`);
       for (const fill of fresh) recordFill(fill, address);
 
+      if (isMuted(address)) return;
       const trades = new Set(fresh.map(fill => `${fill.coin}|${fill.dir}`));
       if (trades.size <= MAX_CATCHUP_ALERTS) {
         for (const fill of fresh) tradeAlerts.add(address, fill);

@@ -110,6 +110,16 @@ export class Storage {
     }
   }
 
+  async setWalletMute(address: string, until: number | null): Promise<void> {
+    const normalized = address.toLowerCase();
+    const wallet = this.store.wallets.find(w => w.address === normalized);
+    if (wallet) {
+      if (until === null) delete wallet.mutedUntil;
+      else wallet.mutedUntil = until;
+      await this.save();
+    }
+  }
+
   // Push subscriptions
   getPushSubscriptions(): PushSubscription[] {
     return [...this.store.pushSubscriptions];

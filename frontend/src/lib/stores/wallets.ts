@@ -191,6 +191,52 @@ export async function renameWallet(address: string, name: string) {
   return true;
 }
 
+/** Matches the backend's MUTE_FOREVER (largest valid Date) */
+export const MUTE_FOREVER = 8.64e15;
+
+export function isMuted(wallet: Wallet | null | undefined, now = Date.now()): boolean {
+  return !!wallet?.mutedUntil && wallet.mutedUntil > now;
+}
+
+export function isWalletMuted(address: string): boolean {
+  const normalized = address.toLowerCase();
+  return isMuted(get(wallets).find(w => w.address.toLowerCase() === normalized));
+}
+
+/** "Muted · 2h 15m left", "Muted" for an open-ended mute, null when not muted */
+export function muteStatus(wallet: Wallet, now = Date.now()): string | null {
+  if (!isMuted(wallet, now)) return null;
+  const left = wallet.mutedUntil! - now;
+  if (left > 365 * 86_400_000) return 'Muted';
+  const minutes = Math.ceil(left / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  const parts = days > 0 ? [`${days}d`, hours && `${hours}h`] : [hours && `${hours}h`, `${mins}m`];
+  return `Muted · ${parts.filter(Boolean).join(' ')} left`;
+}
+
+/** Silence a wallet's alerts until `until` (ms epoch); null unmutes. */
+export async function muteWallet(address: string, until: number | null) {
+  const normalizedAddress = address.toLowerCase();
+  let mutedUntil: number | null;
+  try {
+    ({ mutedUntil } = await api.muteWallet(address, until));
+  } catch (e: any) {
+    error.set(e.message);
+    return false;
+  }
+
+  const apply = (w: Wallet): Wallet => {
+    if (w.address.toLowerCase() !== normalizedAddress) return w;
+    const { mutedUntil: _, ...rest } = w;
+    return mutedUntil ? { ...rest, mutedUntil } : rest;
+  };
+  setWallets(get(wallets).map(apply));
+  selectedWallet.update(current => current && apply(current));
+  return true;
+}
+
 export async function togglePinnedWallet(address: string) {
   togglePinnedPreference(address);
   setWallets(get(wallets));

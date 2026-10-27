@@ -77,6 +77,22 @@ describe('Storage', () => {
       expect(wallets[0].name).toBe('New Name');
     });
 
+    it('should mute and unmute a wallet, persisting the mute', async () => {
+      const address = '0x1234567890abcdef1234567890abcdef12345678';
+      await storage.load();
+      await storage.addWallet(address, 'Muted');
+      const until = Date.now() + 3_600_000;
+      await storage.setWalletMute(address.toUpperCase().replace('0X', '0x'), until);
+      expect(storage.getWallets()[0].mutedUntil).toBe(until);
+
+      const reloaded = new Storage(testStorePath);
+      await reloaded.load();
+      expect(reloaded.getWallets()[0].mutedUntil).toBe(until);
+
+      await storage.setWalletMute(address, null);
+      expect(storage.getWallets()[0]).toEqual({ address, name: 'Muted' });
+    });
+
     it('should enforce max wallets limit', async () => {
       await storage.load();
       for (let i = 0; i < 10; i++) {

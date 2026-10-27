@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { HyperliquidClient } from './hyperliquid/client.js';
 import { HyperliquidWebSocket } from './hyperliquid/websocket.js';
 import { addSSEClient, getSSEClientCount, removeSSEClient } from './sse.js';
-import type { PushSubscription, IStorage } from './types/index.js';
+import { MUTE_FOREVER, type PushSubscription, type IStorage } from './types/index.js';
 
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 const MAX_PUSH_SUBSCRIPTIONS = 5;
@@ -118,6 +118,31 @@ export function createRoutes(
 
     await storage.updateWalletName(address, name);
     res.json({ success: true, address: address.toLowerCase(), name });
+  });
+
+  // Mute / unmute a wallet's push alerts. Body: { until: ms epoch | null }
+  router.put('/wallets/:address/mute', requireToken, async (req: Request, res: Response) => {
+    const { address } = req.params;
+    const { until } = req.body ?? {};
+
+    if (!ADDRESS_RE.test(address)) {
+      res.status(400).json({ error: 'Invalid Ethereum address format' });
+      return;
+    }
+    if (until !== null && (typeof until !== 'number' || !Number.isFinite(until) || until > MUTE_FOREVER)) {
+      res.status(400).json({ error: 'until must be a timestamp or null' });
+      return;
+    }
+    const normalized = address.toLowerCase();
+    if (!storage.getWallets().some(w => w.address === normalized)) {
+      res.status(404).json({ error: 'Wallet not tracked' });
+      return;
+    }
+
+    // A time already past is the same as unmuting
+    const mutedUntil = until !== null && until > Date.now() ? until : null;
+    await storage.setWalletMute(normalized, mutedUntil);
+    res.json({ success: true, address: normalized, mutedUntil });
   });
 
   // Remove wallet

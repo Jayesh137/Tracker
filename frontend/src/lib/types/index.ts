@@ -52,6 +52,8 @@ export interface PushSubscription {
 export interface Wallet {
   address: string;
   name: string;
+  /** Alerts for this wallet are silenced until this time (ms epoch) */
+  mutedUntil?: number;
 }
 
 export interface HealthResponse {

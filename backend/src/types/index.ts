@@ -117,6 +117,15 @@ export interface PushSubscription {
 export interface Wallet {
   address: string;
   name: string;
+  /** Push alerts for this wallet are silenced until this time (ms epoch) */
+  mutedUntil?: number;
+}
+
+/** A mute that never expires on its own (largest valid Date) */
+export const MUTE_FOREVER = 8.64e15;
+
+export function isWalletMuted(wallet: Wallet | undefined, now = Date.now()): boolean {
+  return !!wallet?.mutedUntil && wallet.mutedUntil > now;
 }
 
 export interface LastFillMarker {
@@ -139,6 +148,8 @@ export interface IStorage {
   addWallet(address: string, name: string): Promise<void>;
   removeWallet(address: string): Promise<void>;
   updateWalletName(address: string, name: string): Promise<void>;
+  /** `until` in ms epoch; null unmutes */
+  setWalletMute(address: string, until: number | null): Promise<void>;
   getPushSubscriptions(): PushSubscription[];
   addPushSubscription(subscription: PushSubscription): Promise<void>;
   removePushSubscription(endpoint: string): Promise<void>;

@@ -5,8 +5,9 @@
   import PinIcon from '@lucide/svelte/icons/pin';
   import CopyIcon from '@lucide/svelte/icons/copy';
   import PlusIcon from '@lucide/svelte/icons/plus';
+  import BellOffIcon from '@lucide/svelte/icons/bell-off';
   import { cn } from '$lib/utils';
-  import { wallets, selectedWallet, togglePinnedWallet } from '../stores/wallets';
+  import { wallets, selectedWallet, togglePinnedWallet, isMuted } from '../stores/wallets';
   import { pinnedWalletSet } from '../stores/preferences';
   import { copyToClipboard } from '../utils/clipboard';
   import type { Wallet } from '../types';
@@ -69,7 +70,12 @@
           {#if active}<CheckIcon class="size-4" />{/if}
         </span>
         <span class="flex min-w-0 flex-1 flex-col">
-          <span class={cn('truncate font-medium', active && 'text-foreground')}>{wallet.name || shorten(wallet.address)}</span>
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span class={cn('truncate font-medium', active && 'text-foreground')}>{wallet.name || shorten(wallet.address)}</span>
+            {#if isMuted(wallet)}
+              <BellOffIcon class="size-3 shrink-0 text-[var(--amber)]" aria-label="Muted" />
+            {/if}
+          </span>
           <span class="font-mono text-[0.6875rem] text-subtle">{shorten(wallet.address)}</span>
         </span>
         <button
