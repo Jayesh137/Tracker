@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Trade } from '../types';
   import { copyToClipboard } from '../utils/clipboard';
+  import { formatPx } from '../utils/format';
 
   export let fill: Trade;
   let expanded = false;
@@ -62,15 +63,6 @@
     if (price >= 1000) return '$' + price.toLocaleString('en-US', { maximumFractionDigits: 0 });
     if (price >= 1) return '$' + price.toFixed(2);
     return '$' + price.toFixed(4);
-  }
-
-  // Trade prices keep their precision: $2,687.1 must not round to $2,687
-  function formatPx(price: number): string {
-    if (price < 1) return '$' + price.toPrecision(5);
-    return '$' + price.toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: price >= 1000 ? 2 : 4
-    });
   }
 
   function formatPnl(pnl: number | null): string {

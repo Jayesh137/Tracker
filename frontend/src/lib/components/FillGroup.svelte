@@ -2,6 +2,7 @@
   import FillRow from './FillRow.svelte';
   import type { Trade } from '../types';
   import { slide } from 'svelte/transition';
+  import { formatPx } from '../utils/format';
 
   export let coin: string;
   export let fills: Trade[];
@@ -9,10 +10,11 @@
   export let defaultExpanded: boolean = false;
   let expanded = defaultExpanded;
 
-  $: buyCount = fills.filter(f => f.side === 'buy').length;
-  $: sellCount = fills.filter(f => f.side === 'sell').length;
   $: totalPnl = fills.reduce((sum, f) => sum + (f.closedPnl || 0), 0);
   $: totalDollarValue = fills.reduce((sum, f) => sum + f.size * f.price, 0);
+  // Size-weighted, so a big fill counts for more than a small one
+  $: totalSize = fills.reduce((sum, f) => sum + f.size, 0);
+  $: avgPrice = totalSize > 0 ? totalDollarValue / totalSize : null;
   $: isProfit = totalPnl > 0;
   $: isLoss = totalPnl < 0;
 
@@ -90,9 +92,10 @@
     <div class="row-bottom">
       <span class="stat">{fills.length} fill{fills.length !== 1 ? 's' : ''}</span>
       <span class="stat-sep">·</span>
-      <span class="stat buys">{buyCount}B</span>
-      <span class="stat sells">{sellCount}S</span>
-      <span class="stat-sep">·</span>
+      {#if avgPrice != null}
+        <span class="stat">avg <span class="avg-price">{formatPx(avgPrice)}</span></span>
+        <span class="stat-sep">·</span>
+      {/if}
       <span class="stat">{dateRange}</span>
       {#if totalPnl !== 0}
         <span class="pnl" class:profit={isProfit} class:loss={isLoss}>
@@ -238,6 +241,7 @@
   .stat {
     font-size: 0.75rem;
     color: var(--text-tertiary);
+    white-space: nowrap;
   }
 
   .stat-sep {
@@ -246,8 +250,11 @@
     opacity: 0.4;
   }
 
-  .stat.buys { color: var(--green); font-weight: 500; }
-  .stat.sells { color: var(--red); font-weight: 500; }
+  .avg-price {
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
 
   .pnl {
     margin-left: auto;
