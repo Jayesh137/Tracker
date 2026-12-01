@@ -256,24 +256,17 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Same size as the stats, so close cards are no taller than open ones */
   .pnl {
     margin-left: auto;
-    font-weight: 600;
-    font-size: 0.8125rem;
-    padding: 0.1875rem 0.5rem;
-    border-radius: var(--radius-sm);
+    font-size: 0.75rem;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
-  .pnl.profit {
-    color: var(--green);
-    background: var(--green-dim);
-  }
-
-  .pnl.loss {
-    color: var(--red);
-    background: var(--red-dim);
-  }
+  .pnl.profit { color: var(--green); }
+  .pnl.loss { color: var(--red); }
 
   .fills {
     border-top: 1px solid var(--border-subtle);
